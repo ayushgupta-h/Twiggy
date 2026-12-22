@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { GenieWorkspace } from "@/components/genie-workspace";
 import { TOKEN_COOKIE_NAME } from "@/src/domain/auth";
 import {
@@ -19,7 +19,56 @@ export default async function HomePage() {
   const token = cookieStore.get(TOKEN_COOKIE_NAME)?.value ?? null;
   let initialUser = null;
 
-  if (token && process.env.DATABASE_URL) {
+  const backendUrl = process.env.BACKEND_URL?.trim().replace(/\/+$/, "");
+  if (!process.env.DATABASE_URL && backendUrl) {
+    const cookieHeader = (await headers()).get("cookie") ?? "";
+    if (
+      cookieHeader.includes(`${TOKEN_COOKIE_NAME}=`) ||
+      cookieHeader.includes(`${FIREBASE_SESSION_COOKIE_NAME}=`)
+    ) {
+      try {
+        const res = await fetch(`${backendUrl}/api/auth/me`, {
+          headers: { cookie: cookieHeader },
+          cache: "no-store",
+          signal: AbortSignal.timeout(4000),
+        });
+        if (res.ok) {
+          const json = (await res.json()) as {
+            ok?: boolean;
+            data?: {
+              user?: {
+                id: string;
+                email: string;
+                name: string;
+                city: string;
+                address: string;
+                diet: "veg" | "jain" | "eggetarian" | "nonveg";
+                allergens: string[];
+                default_budget: number;
+              };
+            };
+          };
+          if (json.ok && json.data?.user) {
+            const u = json.data.user;
+            initialUser = {
+              id: u.id,
+              email: u.email,
+              name: u.name,
+              city: u.city,
+              address: u.address,
+              diet: u.diet,
+              allergens: u.allergens,
+              default_budget: u.default_budget,
+            };
+          }
+        }
+      } catch {
+        // Fall through to local Firebase ID token verification if backend is cold-starting
+      }
+    }
+  }
+
+  if (!initialUser && token && process.env.DATABASE_URL) {
     try {
       const auth = await authenticateBearerToken(token);
       if (auth.ok) {

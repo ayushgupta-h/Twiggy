@@ -46,6 +46,12 @@ export async function POST(req: Request) {
   const preferences = await getUserPreferenceSummary(auth.user);
 
   const origin = (() => {
+    if (process.env.INTERNAL_MCP_BASE_URL) {
+      return process.env.INTERNAL_MCP_BASE_URL;
+    }
+    if (process.env.RENDER) {
+      return `http://127.0.0.1:${process.env.PORT ?? "10000"}`;
+    }
     try {
       return new URL(req.url).origin;
     } catch {

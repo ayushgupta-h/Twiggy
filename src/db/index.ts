@@ -20,6 +20,10 @@ function getSqlClient(): Sql {
     // prepare: false is required for PgBouncer / transaction-mode pooling
     globalForDb.__twiggySql = postgres(url, {
       prepare: false,
+      ssl:
+        url.includes("render.com") || url.includes("sslmode=require")
+          ? "require"
+          : undefined,
       max: 10,
       idle_timeout: 20,
       connect_timeout: 15,
