@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import type { FloatingIngredientSpec } from "@/src/data/landing-worlds";
 
 function IngredientGlyph({
@@ -83,14 +84,12 @@ function IngredientGlyph({
   }
 }
 
-export function FloatingIngredients({
+export const FloatingIngredients = memo(function FloatingIngredients({
   ingredients,
   layerFilter,
-  parallax,
 }: {
   ingredients: FloatingIngredientSpec[];
   layerFilter: "bg" | "fg";
-  parallax: { x: number; y: number };
 }) {
   const items = ingredients.filter((item) =>
     layerFilter === "bg" ? item.layer === "bg" : item.layer !== "bg",
@@ -104,9 +103,7 @@ export function FloatingIngredients({
       aria-hidden="true"
     >
       {items.map((item, idx) => {
-        const depth = item.layer === "bg" ? 8 : item.layer === "mid" ? 18 : 30;
-        const tx = parallax.x * depth;
-        const ty = parallax.y * depth;
+        const depth = item.layer === "bg" ? 10 : item.layer === "mid" ? 22 : 34;
         const visibilityClass = item.mobileVisible ? "block" : "hidden md:block";
         const blurClass = item.layer === "bg" ? "blur-[1px] opacity-65" : "opacity-95";
         const floatClass = idx % 2 === 0 ? "animate-float-slow" : "animate-float-reverse";
@@ -114,24 +111,26 @@ export function FloatingIngredients({
         return (
           <div
             key={item.id}
-            className={`absolute ${visibilityClass} ${blurClass} transition-transform duration-300 ease-out`}
+            data-parallax-depth={depth}
+            className={`absolute ${visibilityClass} ${blurClass} will-change-transform`}
             style={{
               left: `${item.x}%`,
               top: `${item.y}%`,
-              transform: `translate3d(${tx}px, ${ty}px, 0) rotate(${item.rotate}deg)`,
             }}
           >
-            <div
-              data-ingredient-piece
-              data-ix={item.x}
-              data-iy={item.y}
-              className="will-change-transform"
-            >
+            <div style={{ transform: `rotate(${item.rotate}deg)` }}>
               <div
-                className={floatClass}
-                style={{ animationDuration: `${item.duration}s` }}
+                data-ingredient-piece
+                data-ix={item.x}
+                data-iy={item.y}
+                className="will-change-transform"
               >
-                <IngredientGlyph kind={item.kind} color={item.color} size={item.size} />
+                <div
+                  className={floatClass}
+                  style={{ animationDuration: `${item.duration}s` }}
+                >
+                  <IngredientGlyph kind={item.kind} color={item.color} size={item.size} />
+                </div>
               </div>
             </div>
           </div>
@@ -139,4 +138,4 @@ export function FloatingIngredients({
       })}
     </div>
   );
-}
+});

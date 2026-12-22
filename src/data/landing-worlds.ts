@@ -332,3 +332,14 @@ export const COMBO_OFFERS: ComboOffer[] = [
     geniePrompt: "Start a group order for friends with veg and spice options under ₹1,000 total",
   },
 ];
+
+export function computeDirection(
+  fromIdx: number,
+  toIdx: number,
+  total: number,
+): 1 | -1 {
+  if (total <= 1) return 1;
+  if (fromIdx === total - 1 && toIdx === 0) return 1;
+  if (fromIdx === 0 && toIdx === total - 1) return -1;
+  return toIdx >= fromIdx ? 1 : -1;
+}

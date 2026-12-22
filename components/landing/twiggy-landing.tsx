@@ -26,55 +26,73 @@ import {
 } from "lucide-react";
 import { AuthProfileModal, type ClientUser } from "@/components/auth-profile-modal";
 import { FloatingIngredients } from "@/components/landing/floating-ingredients";
-import { COMBO_OFFERS, FOOD_WORLDS, type FoodWorld } from "@/src/data/landing-worlds";
+import {
+  COMBO_OFFERS,
+  computeDirection,
+  FOOD_WORLDS,
+} from "@/src/data/landing-worlds";
 import { signOutFirebase } from "@/src/lib/firebase/client";
 
 const AUTOPLAY_MS = 6500;
+const DEFAULT_WORLD = FOOD_WORLDS[0]!;
 
-function worldGradient(world: FoodWorld): string {
-  return `radial-gradient(circle at 50% 42%, ${world.theme.glow}55 0%, ${world.theme.bg} 45%, ${world.theme.bgSecondary} 100%)`;
-}
-
-function computeDirection(fromIdx: number, toIdx: number, total: number): 1 | -1 {
-  if (fromIdx === total - 1 && toIdx === 0) return 1;
-  if (fromIdx === 0 && toIdx === total - 1) return -1;
-  return toIdx >= fromIdx ? 1 : -1;
+interface SceneState {
+  index: number;
+  seq: number;
 }
 
 export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null }) {
   const router = useRouter();
   const [user, setUser] = useState<ClientUser | null>(initialUser);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [displayedIndex, setDisplayedIndex] = useState(0);
-  const [bgIndex, setBgIndex] = useState(0);
-  const [wipeIndex, setWipeIndex] = useState<number | null>(null);
+  const [displayedScene, setDisplayedScene] = useState<SceneState>({ index: 0, seq: 0 });
   const [autoplayPaused, setAutoplayPaused] = useState(false);
   const [userInteracted, setUserInteracted] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
-  const [parallax, setParallax] = useState({ x: 0, y: 0 });
   const [progressKey, setProgressKey] = useState(0);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const heroSectionRef = useRef<HTMLElement | null>(null);
   const wipeRef = useRef<HTMLDivElement | null>(null);
-  const heroTextRef = useRef<HTMLDivElement | null>(null);
+
+  // Typography refs (each animated independently)
+  const heroBgWordParallaxRef = useRef<HTMLDivElement | null>(null);
+  const heroBgWordRef = useRef<HTMLSpanElement | null>(null);
+  const heroBadgesRef = useRef<HTMLDivElement | null>(null);
+  const heroSubtitleRef = useRef<HTMLParagraphElement | null>(null);
+  const heroHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const heroDescRef = useRef<HTMLParagraphElement | null>(null);
+  const heroPriceEyebrowRef = useRef<HTMLSpanElement | null>(null);
+  const heroPriceRef = useRef<HTMLSpanElement | null>(null);
+  const heroCtaRef = useRef<HTMLButtonElement | null>(null);
+
+  // 3D Floating product & shadow refs
+  const heroStageTiltRef = useRef<HTMLDivElement | null>(null);
   const heroImageRef = useRef<HTMLDivElement | null>(null);
-  const heroInfoRef = useRef<HTMLDivElement | null>(null);
-  const heroPriceRef = useRef<HTMLDivElement | null>(null);
+  const heroFloatRef = useRef<HTMLDivElement | null>(null);
+  const heroShadowRef = useRef<HTMLDivElement | null>(null);
+
+  // Dock button refs for spring pulse feedback
+  const dockBtnRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  // GSAP lifecycle & transition coordination refs
   const exitTlRef = useRef<gsap.core.Timeline | null>(null);
   const enterTlRef = useRef<gsap.core.Timeline | null>(null);
-  const wipeTweenRef = useRef<gsap.core.Tween | null>(null);
+  const bgTweenRef = useRef<gsap.core.Tween | null>(null);
+  const pulseTweenRef = useRef<gsap.core.Tween | null>(null);
+  const floatTweenRef = useRef<gsap.core.Tween | null>(null);
+  const shadowTweenRef = useRef<gsap.core.Tween | null>(null);
+  const dockPulseTweenRef = useRef<gsap.core.Tween | null>(null);
+
   const directionRef = useRef<1 | -1>(1);
   const activeIndexRef = useRef(0);
   const touchStartXRef = useRef<number | null>(null);
   const hasMountedRef = useRef(false);
 
-  const activeWorld = FOOD_WORLDS[activeIndex] ?? FOOD_WORLDS[0]!;
-  const displayedWorld = FOOD_WORLDS[displayedIndex] ?? FOOD_WORLDS[0]!;
-  const bgWorld = FOOD_WORLDS[bgIndex] ?? FOOD_WORLDS[0]!;
-  const wipeWorld = wipeIndex !== null ? FOOD_WORLDS[wipeIndex] ?? null : null;
+  const activeWorld = FOOD_WORLDS[activeIndex] ?? DEFAULT_WORLD;
+  const displayedWorld = FOOD_WORLDS[displayedScene.index] ?? DEFAULT_WORLD;
 
   useEffect(() => {
     activeIndexRef.current = activeIndex;
@@ -89,13 +107,65 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
     return () => mq.removeEventListener("change", handler);
   }, []);
 
-  // Preload all 5 hero food visuals so world switches never flicker
+  // Preload all 5 hero food visuals so transitions never flicker
   useEffect(() => {
     for (const w of FOOD_WORLDS) {
       const img = new window.Image();
       img.src = w.image;
     }
   }, []);
+
+  // Seed CSS custom properties for smooth GSAP-only background color tweening
+  useLayoutEffect(() => {
+    const hero = heroSectionRef.current;
+    if (!hero) return;
+    hero.style.setProperty("--hero-glow", `${DEFAULT_WORLD.theme.glow}55`);
+    hero.style.setProperty("--hero-bg", DEFAULT_WORLD.theme.bg);
+    hero.style.setProperty("--hero-deep", DEFAULT_WORLD.theme.bgSecondary);
+  }, []);
+
+  // Idle 3D floating levitation & synced breathing floor shadow
+  const startIdleFloat = useCallback(() => {
+    floatTweenRef.current?.kill();
+    shadowTweenRef.current?.kill();
+    if (reducedMotion) return;
+
+    if (heroFloatRef.current) {
+      floatTweenRef.current = gsap.to(heroFloatRef.current, {
+        y: -12,
+        rotation: 1.6,
+        duration: 2.8,
+        repeat: -1,
+        yoyo: true,
+        ease: "sine.inOut",
+      });
+    }
+    if (heroShadowRef.current) {
+      shadowTweenRef.current = gsap.to(heroShadowRef.current, {
+        scaleX: 0.84,
+        opacity: 0.38,
+        duration: 2.8,
+        repeat: -1,
+        yoyo: true,
+        ease: "sine.inOut",
+      });
+    }
+  }, [reducedMotion]);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      floatTweenRef.current?.kill();
+      shadowTweenRef.current?.kill();
+      if (heroFloatRef.current) gsap.set(heroFloatRef.current, { y: 0, rotation: 0 });
+      if (heroShadowRef.current) gsap.set(heroShadowRef.current, { scaleX: 1, opacity: 0.65 });
+      return;
+    }
+    startIdleFloat();
+    return () => {
+      floatTweenRef.current?.kill();
+      shadowTweenRef.current?.kill();
+    };
+  }, [reducedMotion, startIdleFloat]);
 
   // Scroll-triggered reveals for Editorial Menu, Combos, and MCP sections
   useEffect(() => {
@@ -145,16 +215,103 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
     return () => ctx.revert();
   }, [reducedMotion]);
 
-  // Clean up any in-flight hero timelines on unmount
+  // Clean up all hero timelines and tweens on unmount
   useEffect(() => {
     return () => {
       exitTlRef.current?.kill();
       enterTlRef.current?.kill();
-      wipeTweenRef.current?.kill();
+      bgTweenRef.current?.kill();
+      pulseTweenRef.current?.kill();
+      floatTweenRef.current?.kill();
+      shadowTweenRef.current?.kill();
+      dockPulseTweenRef.current?.kill();
     };
   }, []);
 
-  // Phase 1: Immediate dock feedback + radial background bloom + exit animation, then swap displayedIndex
+  // Zero-rerender GSAP pointer parallax & 3D product tilt (desktop only)
+  const handleHeroMouseMove = useCallback(
+    (e: React.MouseEvent<HTMLElement>) => {
+      if (reducedMotion || typeof window === "undefined" || window.innerWidth < 1024) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const nx = (e.clientX - rect.left) / rect.width - 0.5;
+      const ny = (e.clientY - rect.top) / rect.height - 0.5;
+
+      if (heroStageTiltRef.current) {
+        gsap.to(heroStageTiltRef.current, {
+          rotateY: nx * 11,
+          rotateX: -ny * 9,
+          x: nx * 16,
+          y: ny * 12,
+          duration: 0.45,
+          ease: "power2.out",
+          overwrite: "auto",
+        });
+      }
+
+      if (heroBgWordParallaxRef.current) {
+        gsap.to(heroBgWordParallaxRef.current, {
+          x: nx * -20,
+          y: ny * -12,
+          duration: 0.55,
+          ease: "power2.out",
+          overwrite: "auto",
+        });
+      }
+
+      const layers = heroSectionRef.current?.querySelectorAll<HTMLElement>(
+        "[data-parallax-depth]",
+      );
+      layers?.forEach((el) => {
+        const depth = Number(el.dataset.parallaxDepth ?? 16);
+        gsap.to(el, {
+          x: nx * depth,
+          y: ny * depth,
+          duration: 0.5,
+          ease: "power2.out",
+          overwrite: "auto",
+        });
+      });
+    },
+    [reducedMotion],
+  );
+
+  const handleHeroMouseLeave = useCallback(() => {
+    if (reducedMotion) return;
+    if (heroStageTiltRef.current) {
+      gsap.to(heroStageTiltRef.current, {
+        rotateY: 0,
+        rotateX: 0,
+        x: 0,
+        y: 0,
+        duration: 0.65,
+        ease: "power3.out",
+        overwrite: "auto",
+      });
+    }
+    if (heroBgWordParallaxRef.current) {
+      gsap.to(heroBgWordParallaxRef.current, {
+        x: 0,
+        y: 0,
+        duration: 0.65,
+        ease: "power3.out",
+        overwrite: "auto",
+      });
+    }
+    const layers = heroSectionRef.current?.querySelectorAll<HTMLElement>(
+      "[data-parallax-depth]",
+    );
+    layers?.forEach((el) => {
+      gsap.to(el, {
+        x: 0,
+        y: 0,
+        duration: 0.65,
+        ease: "power3.out",
+        overwrite: "auto",
+      });
+    });
+  }, [reducedMotion]);
+
+  // Phase 1: Immediate dock feedback + CSS-var bg color tween + Exit timeline -> swap scene
   const goToWorld = useCallback(
     (nextIndex: number, fromAuto = false) => {
       const total = FOOD_WORLDS.length;
@@ -162,6 +319,7 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
       const current = activeIndexRef.current;
       if (normalized === current) return;
 
+      const targetWorld = FOOD_WORLDS[normalized] ?? DEFAULT_WORLD;
       const dir = computeDirection(current, normalized, total);
       directionRef.current = dir;
       activeIndexRef.current = normalized;
@@ -170,30 +328,68 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
       setActiveIndex(normalized);
       setProgressKey((k) => k + 1);
 
+      // Cancel any in-flight transitions so rapid clicks never overlap or stall
       exitTlRef.current?.kill();
       enterTlRef.current?.kill();
-      wipeTweenRef.current?.kill();
+      bgTweenRef.current?.kill();
+      pulseTweenRef.current?.kill();
+      dockPulseTweenRef.current?.kill();
 
+      const hero = heroSectionRef.current;
       if (reducedMotion) {
-        setDisplayedIndex(normalized);
-        setBgIndex(normalized);
-        setWipeIndex(null);
+        if (hero) {
+          hero.style.setProperty("--hero-glow", `${targetWorld.theme.glow}55`);
+          hero.style.setProperty("--hero-bg", targetWorld.theme.bg);
+          hero.style.setProperty("--hero-deep", targetWorld.theme.bgSecondary);
+        }
+        setDisplayedScene((prev) => ({ index: normalized, seq: prev.seq + 1 }));
         return;
       }
 
-      // Kick off organic radial color bloom on the next paint
-      setWipeIndex(normalized);
+      // Spring pulse on newly selected dock button
+      const activeBtn = dockBtnRefs.current[normalized];
+      if (activeBtn) {
+        dockPulseTweenRef.current = gsap.fromTo(
+          activeBtn,
+          { scale: 0.92 },
+          { scale: 1.06, duration: 0.42, ease: "back.out(2.2)", overwrite: "auto" },
+        );
+      }
+
+      // Smooth CSS custom property background color interpolation
+      if (hero) {
+        bgTweenRef.current = gsap.to(hero, {
+          "--hero-glow": `${targetWorld.theme.glow}55`,
+          "--hero-bg": targetWorld.theme.bg,
+          "--hero-deep": targetWorld.theme.bgSecondary,
+          duration: 0.82,
+          ease: "power2.inOut",
+          overwrite: "auto",
+        });
+      }
+
+      // Subtle organic radial light-pulse ring behind the product
+      if (wipeRef.current) {
+        gsap.set(wipeRef.current, { backgroundColor: targetWorld.theme.glow });
+        pulseTweenRef.current = gsap.fromTo(
+          wipeRef.current,
+          { scale: 0.3, opacity: 0.36 },
+          { scale: 1.9, opacity: 0, duration: 0.8, ease: "power2.out" },
+        );
+      }
+
+      // Pause idle float cleanly while dish exits
+      floatTweenRef.current?.pause();
+      shadowTweenRef.current?.pause();
 
       const tl = gsap.timeline({
         onComplete: () => {
-          setDisplayedIndex(normalized);
+          setDisplayedScene((prev) => ({ index: normalized, seq: prev.seq + 1 }));
         },
       });
       exitTlRef.current = tl;
 
-      const pieces = heroSectionRef.current?.querySelectorAll<HTMLElement>(
-        "[data-ingredient-piece]",
-      );
+      const pieces = hero?.querySelectorAll<HTMLElement>("[data-ingredient-piece]");
       if (pieces && pieces.length > 0) {
         pieces.forEach((el) => {
           const ix = Number(el.dataset.ix ?? 50);
@@ -203,12 +399,12 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
           tl.to(
             el,
             {
-              x: dx * 2.2,
-              y: dy * 2.2,
-              scale: 0.3,
-              rotate: dir * 42,
+              x: dx * 2.4,
+              y: dy * 2.4,
+              scale: 0.25,
+              rotate: dir * 48,
               opacity: 0,
-              duration: 0.24,
+              duration: 0.25,
               ease: "power2.in",
             },
             0,
@@ -220,86 +416,106 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
         tl.to(
           heroImageRef.current,
           {
-            x: -130 * dir,
-            y: -28,
-            rotate: -14 * dir,
-            scale: 0.72,
+            x: -145 * dir,
+            y: -24,
+            rotateZ: -16 * dir,
+            rotateY: -20 * dir,
+            scale: 0.7,
             opacity: 0,
-            duration: 0.26,
+            duration: 0.28,
             ease: "power2.in",
           },
           0,
         );
       }
 
-      if (heroTextRef.current) {
+      if (heroShadowRef.current) {
         tl.to(
-          heroTextRef.current,
+          heroShadowRef.current,
           {
-            x: -50 * dir,
-            scale: 1.08,
+            scaleX: 0.45,
             opacity: 0,
-            duration: 0.22,
+            duration: 0.24,
             ease: "power2.in",
           },
           0,
         );
       }
 
-      if (heroInfoRef.current) {
+      if (heroBgWordRef.current) {
         tl.to(
-          heroInfoRef.current.children,
+          heroBgWordRef.current,
           {
-            y: -14,
+            x: -70 * dir,
+            scale: 1.1,
             opacity: 0,
-            duration: 0.18,
-            stagger: 0.02,
+            duration: 0.24,
             ease: "power2.in",
           },
+          0,
+        );
+      }
+
+      if (heroBadgesRef.current) {
+        tl.to(
+          heroBadgesRef.current,
+          { y: -12, opacity: 0, duration: 0.18, ease: "power2.in" },
+          0,
+        );
+      }
+
+      if (heroSubtitleRef.current) {
+        tl.to(
+          heroSubtitleRef.current,
+          { y: -12, opacity: 0, duration: 0.18, ease: "power2.in" },
+          0.02,
+        );
+      }
+
+      if (heroHeadingRef.current) {
+        tl.to(
+          heroHeadingRef.current,
+          { yPercent: -105, opacity: 0, duration: 0.24, ease: "power3.in" },
+          0,
+        );
+      }
+
+      if (heroDescRef.current) {
+        tl.to(
+          heroDescRef.current,
+          { y: -10, opacity: 0, duration: 0.18, ease: "power2.in" },
+          0.02,
+        );
+      }
+
+      if (heroPriceEyebrowRef.current) {
+        tl.to(
+          heroPriceEyebrowRef.current,
+          { y: -10, opacity: 0, duration: 0.16, ease: "power2.in" },
           0,
         );
       }
 
       if (heroPriceRef.current) {
         tl.to(
-          heroPriceRef.current.children,
-          {
-            y: -14,
-            opacity: 0,
-            duration: 0.18,
-            stagger: 0.02,
-            ease: "power2.in",
-          },
-          0,
+          heroPriceRef.current,
+          { y: -16, scale: 0.85, opacity: 0, duration: 0.2, ease: "power2.in" },
+          0.01,
+        );
+      }
+
+      if (heroCtaRef.current) {
+        tl.to(
+          heroCtaRef.current,
+          { y: -10, scale: 0.92, opacity: 0, duration: 0.18, ease: "power2.in" },
+          0.02,
         );
       }
     },
     [reducedMotion],
   );
 
-  // Synchronized radial color wipe whenever wipeIndex changes
-  useLayoutEffect(() => {
-    if (wipeIndex === null || !wipeRef.current || reducedMotion) return;
-    wipeTweenRef.current?.kill();
-    wipeTweenRef.current = gsap.fromTo(
-      wipeRef.current,
-      {
-        clipPath: "circle(0% at 50% 50%)",
-        opacity: 1,
-      },
-      {
-        clipPath: "circle(155% at 50% 50%)",
-        duration: 0.72,
-        ease: "power2.inOut",
-        onComplete: () => {
-          setBgIndex(wipeIndex);
-          setWipeIndex(null);
-        },
-      },
-    );
-  }, [wipeIndex, reducedMotion]);
-
-  // Phase 2: Synchronized spring ENTER before paint when displayedIndex swaps
+  // Phase 2: Synchronized spring ENTER before paint whenever displayedScene advances
   useLayoutEffect(() => {
     if (!hasMountedRef.current) {
       hasMountedRef.current = true;
@@ -310,14 +526,20 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
     const dir = directionRef.current;
     enterTlRef.current?.kill();
 
-    const tl = gsap.timeline();
+    if (heroFloatRef.current) gsap.set(heroFloatRef.current, { y: 0, rotation: 0 });
+
+    const tl = gsap.timeline({
+      onComplete: () => {
+        startIdleFloat();
+      },
+    });
     enterTlRef.current = tl;
 
-    if (heroTextRef.current) {
+    if (heroBgWordRef.current) {
       tl.fromTo(
-        heroTextRef.current,
-        { x: 60 * dir, scale: 1.16, opacity: 0 },
-        { x: 0, scale: 1, opacity: 1, duration: 0.64, ease: "power3.out" },
+        heroBgWordRef.current,
+        { x: 80 * dir, scale: 1.2, opacity: 0 },
+        { x: 0, scale: 1, opacity: 1, duration: 0.66, ease: "power3.out" },
         0,
       );
     }
@@ -325,9 +547,34 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
     if (heroImageRef.current) {
       tl.fromTo(
         heroImageRef.current,
-        { x: 155 * dir, y: -48, rotate: 16 * dir, scale: 0.65, opacity: 0 },
-        { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1, duration: 0.74, ease: "back.out(1.28)" },
+        {
+          x: 165 * dir,
+          y: -44,
+          rotateZ: 18 * dir,
+          rotateY: 22 * dir,
+          scale: 0.64,
+          opacity: 0,
+        },
+        {
+          x: 0,
+          y: 0,
+          rotateZ: 0,
+          rotateY: 0,
+          scale: 1,
+          opacity: 1,
+          duration: 0.78,
+          ease: "back.out(1.25)",
+        },
         0.02,
+      );
+    }
+
+    if (heroShadowRef.current) {
+      tl.fromTo(
+        heroShadowRef.current,
+        { scaleX: 0.4, opacity: 0 },
+        { scaleX: 1, opacity: 0.65, duration: 0.68, ease: "power3.out" },
+        0.08,
       );
     }
 
@@ -343,10 +590,10 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
         tl.fromTo(
           el,
           {
-            x: dx * 2.8,
-            y: dy * 2.8,
-            scale: 0.25,
-            rotate: -dir * 52,
+            x: dx * 2.9,
+            y: dy * 2.9,
+            scale: 0.22,
+            rotate: -dir * 54,
             opacity: 0,
           },
           {
@@ -355,32 +602,77 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
             scale: 1,
             rotate: 0,
             opacity: 1,
-            duration: 0.68,
-            ease: "back.out(1.35)",
+            duration: 0.72,
+            ease: "back.out(1.38)",
           },
-          0.04 + idx * 0.025,
+          0.03 + idx * 0.025,
         );
       });
     }
 
-    if (heroInfoRef.current) {
+    if (heroBadgesRef.current) {
       tl.fromTo(
-        heroInfoRef.current.children,
-        { y: 24, opacity: 0 },
-        { y: 0, opacity: 1, duration: 0.5, stagger: 0.055, ease: "power3.out" },
-        0.06,
+        heroBadgesRef.current,
+        { y: 16, opacity: 0 },
+        { y: 0, opacity: 1, duration: 0.42, ease: "power3.out" },
+        0.04,
+      );
+    }
+
+    if (heroSubtitleRef.current) {
+      tl.fromTo(
+        heroSubtitleRef.current,
+        { y: 16, opacity: 0 },
+        { y: 0, opacity: 1, duration: 0.44, ease: "power3.out" },
+        0.07,
+      );
+    }
+
+    if (heroHeadingRef.current) {
+      tl.fromTo(
+        heroHeadingRef.current,
+        { yPercent: 105, opacity: 0 },
+        { yPercent: 0, opacity: 1, duration: 0.62, ease: "power4.out" },
+        0.08,
+      );
+    }
+
+    if (heroDescRef.current) {
+      tl.fromTo(
+        heroDescRef.current,
+        { y: 22, opacity: 0 },
+        { y: 0, opacity: 1, duration: 0.54, ease: "power3.out" },
+        0.16,
+      );
+    }
+
+    if (heroPriceEyebrowRef.current) {
+      tl.fromTo(
+        heroPriceEyebrowRef.current,
+        { y: 14, opacity: 0 },
+        { y: 0, opacity: 1, duration: 0.42, ease: "power3.out" },
+        0.12,
       );
     }
 
     if (heroPriceRef.current) {
       tl.fromTo(
-        heroPriceRef.current.children,
-        { y: 22, scale: 0.94, opacity: 0 },
-        { y: 0, scale: 1, opacity: 1, duration: 0.48, stagger: 0.06, ease: "back.out(1.2)" },
-        0.1,
+        heroPriceRef.current,
+        { y: 28, scale: 0.76, rotateX: -28, opacity: 0 },
+        { y: 0, scale: 1, rotateX: 0, opacity: 1, duration: 0.58, ease: "back.out(1.45)" },
+        0.14,
       );
     }
-  }, [displayedIndex, reducedMotion]);
+
+    if (heroCtaRef.current) {
+      tl.fromTo(
+        heroCtaRef.current,
+        { y: 16, scale: 0.92, opacity: 0 },
+        { y: 0, scale: 1, opacity: 1, duration: 0.46, ease: "power3.out" },
+        0.2,
+      );
+    }
+  }, [displayedScene, reducedMotion, startIdleFloat]);
 
   // Autoplay runs full two-phase Exit -> Enter choreography
   useEffect(() => {
@@ -430,14 +722,6 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
     await fetch("/api/auth/logout", { method: "POST" });
     setUser(null);
     router.refresh();
-  };
-
-  const handleHeroMouseMove = (e: React.MouseEvent<HTMLElement>) => {
-    if (reducedMotion || window.innerWidth < 1024) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const nx = (e.clientX - rect.left) / rect.width - 0.5;
-    const ny = (e.clientY - rect.top) / rect.height - 0.5;
-    setParallax({ x: nx, y: ny });
   };
 
   return (
@@ -541,6 +825,7 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
         id="cravings"
         ref={heroSectionRef}
         onMouseMove={handleHeroMouseMove}
+        onMouseLeave={handleHeroMouseLeave}
         onTouchStart={(e) => {
           touchStartXRef.current = e.touches[0]?.clientX ?? null;
         }}
@@ -556,17 +841,18 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
           touchStartXRef.current = null;
         }}
         className="relative flex min-h-screen flex-col justify-between overflow-hidden pt-24 pb-8"
-        style={{ background: worldGradient(bgWorld) }}
+        style={{
+          background:
+            "radial-gradient(circle at 50% 42%, var(--hero-glow, #E65B1955) 0%, var(--hero-bg, #8A1F10) 45%, var(--hero-deep, #521008) 100%)",
+        }}
       >
-        {/* Organic Radial Color Bloom Wipe Layer */}
-        {wipeWorld && (
-          <div
-            ref={wipeRef}
-            className="pointer-events-none absolute inset-0 z-0 will-change-[clip-path]"
-            style={{ background: worldGradient(wipeWorld) }}
-            aria-hidden="true"
-          />
-        )}
+        {/* Organic Radial Light-Pulse Bloom behind product */}
+        <div
+          ref={wipeRef}
+          className="pointer-events-none absolute left-1/2 top-[46%] z-0 h-[46rem] w-[46rem] -translate-x-1/2 -translate-y-1/2 rounded-full blur-3xl opacity-0 will-change-transform"
+          style={{ backgroundColor: activeWorld.theme.glow }}
+          aria-hidden="true"
+        />
 
         {/* Ambient Vignette */}
         <div
@@ -574,41 +860,42 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
           aria-hidden="true"
         />
 
-        {/* Background layer floating ingredients */}
+        {/* Background layer floating ingredients (zero-rerender memoized) */}
         <FloatingIngredients
           ingredients={displayedWorld.ingredients}
           layerFilter="bg"
-          parallax={parallax}
         />
 
         {/* Massive Oversized Condensed Background Typography */}
         <div
-          ref={heroTextRef}
+          ref={heroBgWordParallaxRef}
           className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center overflow-hidden select-none will-change-transform"
           aria-hidden="true"
         >
           <span
-            className="font-display whitespace-nowrap text-[24vw] sm:text-[21vw] lg:text-[19vw] leading-none tracking-tight uppercase text-white/14"
-            style={{ transform: `translate3d(${parallax.x * -14}px, ${parallax.y * -10}px, 0)` }}
+            ref={heroBgWordRef}
+            className="font-display whitespace-nowrap text-[24vw] sm:text-[21vw] lg:text-[19vw] leading-none tracking-tight uppercase text-white/14 will-change-transform"
           >
             {displayedWorld.bgText}
           </span>
         </div>
 
-        {/* Foreground layer floating ingredients */}
+        {/* Foreground layer floating ingredients (zero-rerender memoized) */}
         <FloatingIngredients
           ingredients={displayedWorld.ingredients}
           layerFilter="fg"
-          parallax={parallax}
         />
 
-        {/* Hero Main Stage (Video 3-Zone Composition: Left Copy · Center Dish · Right Price & CTA) */}
+        {/* Hero Main Stage (Preserved 3-Zone Layout: Left Copy · Center Dish · Right Price & CTA) */}
         <div className="relative z-30 mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 items-center gap-8 px-5 sm:px-8 lg:grid-cols-[1fr_1.15fr_0.75fr]">
-          {/* Left: Editorial Copy */}
-          <div ref={heroInfoRef} className="order-2 lg:order-1 space-y-4 text-center lg:text-left">
-            <div className="inline-flex flex-wrap items-center justify-center lg:justify-start gap-2">
+          {/* Left: Independently Choreographed Editorial Copy */}
+          <div className="order-2 lg:order-1 space-y-4 text-center lg:text-left">
+            <div
+              ref={heroBadgesRef}
+              className="inline-flex flex-wrap items-center justify-center lg:justify-start gap-2 will-change-transform"
+            >
               <span
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1 text-[11px] font-semibold text-white backdrop-blur-md"
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1 text-[11px] font-semibold text-white backdrop-blur-md transition-colors duration-500"
                 style={{ backgroundColor: displayedWorld.theme.badgeBg }}
               >
                 <MapPin className="h-3 w-3" aria-hidden="true" />
@@ -625,62 +912,86 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
             </div>
 
             <div className="space-y-1.5">
-              <p className="text-xs font-bold uppercase tracking-[0.22em] text-white/80">
+              <p
+                ref={heroSubtitleRef}
+                className="text-xs font-bold uppercase tracking-[0.22em] text-white/80 will-change-transform"
+              >
                 {displayedWorld.subtitle}
               </p>
-              <h1 className="font-display text-4xl sm:text-5xl xl:text-6xl leading-[0.96] tracking-wide uppercase text-white drop-shadow-md">
-                {displayedWorld.name}
-              </h1>
+              <div className="overflow-hidden py-0.5">
+                <h1
+                  ref={heroHeadingRef}
+                  className="font-display text-4xl sm:text-5xl xl:text-6xl leading-[0.96] tracking-wide uppercase text-white drop-shadow-md will-change-transform"
+                >
+                  {displayedWorld.name}
+                </h1>
+              </div>
             </div>
 
-            <p className="mx-auto lg:mx-0 max-w-sm text-sm leading-relaxed text-white/90">
+            <p
+              ref={heroDescRef}
+              className="mx-auto lg:mx-0 max-w-sm text-sm leading-relaxed text-white/90 will-change-transform"
+            >
               {displayedWorld.description}
             </p>
           </div>
 
-          {/* Center: Sculptural Floating Hero Food Visual */}
-          <div className="order-1 lg:order-2 flex items-center justify-center">
+          {/* Center: 3D Floating Hero Food Visual + Ground Shadow */}
+          <div className="order-1 lg:order-2 flex flex-col items-center justify-center [perspective:1200px]">
             <div
-              className="relative flex items-center justify-center transition-transform duration-300 ease-out"
-              style={{
-                transform: `translate3d(${parallax.x * 16}px, ${parallax.y * 12}px, 0)`,
-              }}
+              ref={heroStageTiltRef}
+              className="relative flex flex-col items-center justify-center will-change-transform [transform-style:preserve-3d]"
             >
               <div
                 ref={heroImageRef}
-                className="relative flex items-center justify-center will-change-transform"
+                className="relative flex items-center justify-center will-change-transform [transform-style:preserve-3d]"
               >
                 <div
-                  className="pointer-events-none absolute h-[78%] w-[78%] rounded-full blur-3xl opacity-55"
-                  style={{ backgroundColor: displayedWorld.theme.glow }}
-                  aria-hidden="true"
-                />
-                <div className="relative h-64 w-64 sm:h-80 sm:w-80 xl:h-[28rem] xl:w-[28rem] rounded-full overflow-hidden shadow-[0_35px_90px_rgba(0,0,0,0.6)] ring-2 ring-white/20">
-                  <img
-                    src={displayedWorld.image}
-                    alt={displayedWorld.alt}
-                    className="h-full w-full object-cover scale-[1.03]"
+                  ref={heroFloatRef}
+                  className="relative flex items-center justify-center will-change-transform"
+                >
+                  <div
+                    className="pointer-events-none absolute h-[78%] w-[78%] rounded-full blur-3xl opacity-55 transition-colors duration-700"
+                    style={{ backgroundColor: displayedWorld.theme.glow }}
+                    aria-hidden="true"
                   />
+                  <div className="relative h-64 w-64 sm:h-80 sm:w-80 xl:h-[28rem] xl:w-[28rem] rounded-full overflow-hidden shadow-[0_35px_90px_rgba(0,0,0,0.6)] ring-2 ring-white/20">
+                    <img
+                      src={displayedWorld.image}
+                      alt={displayedWorld.alt}
+                      className="h-full w-full object-cover scale-[1.03]"
+                    />
+                  </div>
                 </div>
               </div>
+              {/* Breathing Ground Shadow synced to 3D float */}
+              <div
+                ref={heroShadowRef}
+                className="mt-4 h-5 w-48 sm:w-64 rounded-full bg-black/60 blur-xl opacity-65 will-change-transform"
+                aria-hidden="true"
+              />
             </div>
           </div>
 
-          {/* Right: Video-Style Price & Primary Action Column */}
-          <div
-            ref={heroPriceRef}
-            className="order-3 flex flex-col items-center lg:items-end text-center lg:text-right gap-3"
-          >
-            <span className="text-[11px] font-bold uppercase tracking-[0.24em] text-white/75">
+          {/* Right: Independently Animated Price & Primary Action Column */}
+          <div className="order-3 flex flex-col items-center lg:items-end text-center lg:text-right gap-3 [perspective:800px]">
+            <span
+              ref={heroPriceEyebrowRef}
+              className="text-[11px] font-bold uppercase tracking-[0.24em] text-white/75 will-change-transform"
+            >
               Instant Genie Order
             </span>
-            <span className="font-display text-5xl xl:text-7xl leading-none tracking-wide text-white drop-shadow-md">
+            <span
+              ref={heroPriceRef}
+              className="font-display text-5xl xl:text-7xl leading-none tracking-wide text-white drop-shadow-md will-change-transform"
+            >
               ₹{displayedWorld.price}
             </span>
             <button
+              ref={heroCtaRef}
               type="button"
               onClick={() => handleOpenAuth(displayedWorld.geniePrompt)}
-              className="mt-1 inline-flex cursor-pointer items-center gap-2 rounded-full px-7 py-3.5 text-sm font-extrabold shadow-xl transition-transform duration-200 hover:scale-[1.04] active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              className="mt-1 inline-flex cursor-pointer items-center gap-2 rounded-full px-7 py-3.5 text-sm font-extrabold shadow-xl transition-transform duration-200 hover:scale-[1.04] active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-white will-change-transform"
               style={{
                 backgroundColor: displayedWorld.theme.accent,
                 color: displayedWorld.theme.accentText,
@@ -741,6 +1052,9 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
                 return (
                   <button
                     key={world.id}
+                    ref={(el) => {
+                      dockBtnRefs.current[idx] = el;
+                    }}
                     type="button"
                     onClick={() => goToWorld(idx)}
                     aria-pressed={isActive}
