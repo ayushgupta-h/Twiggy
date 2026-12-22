@@ -7,7 +7,6 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import {
   ArrowRight,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -22,7 +21,6 @@ import {
   Radio,
   ShieldCheck,
   Sparkles,
-  Terminal,
   User,
   Users,
 } from "lucide-react";
@@ -51,7 +49,6 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
   const heroTextRef = useRef<HTMLDivElement | null>(null);
   const heroImageRef = useRef<HTMLDivElement | null>(null);
   const heroInfoRef = useRef<HTMLDivElement | null>(null);
-  const heroCardRef = useRef<HTMLDivElement | null>(null);
   const transitionTlRef = useRef<gsap.core.Timeline | null>(null);
   const touchStartXRef = useRef<number | null>(null);
   const hasMountedRef = useRef(false);
@@ -189,15 +186,6 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
         { y: 20, opacity: 0 },
         { y: 0, opacity: 1, duration: 0.5, stagger: 0.055 },
         0.1,
-      );
-    }
-
-    if (heroCardRef.current) {
-      tl.fromTo(
-        heroCardRef.current,
-        { x: 24, opacity: 0 },
-        { x: 0, opacity: 1, duration: 0.55 },
-        0.14,
       );
     }
 
@@ -425,7 +413,7 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
         />
 
         {/* Hero Main Stage */}
-        <div className="relative z-30 mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 items-center gap-8 px-5 sm:px-8 lg:grid-cols-[1.05fr_1fr_0.9fr]">
+        <div className="relative z-30 mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 items-center gap-8 px-5 sm:px-8 lg:grid-cols-[1fr_1.05fr]">
           {/* Left: Editorial Copy & CTA */}
           <div ref={heroInfoRef} className="order-2 lg:order-1 space-y-4 text-center lg:text-left">
             <div className="inline-flex flex-wrap items-center justify-center lg:justify-start gap-2">
@@ -492,7 +480,7 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
                 style={{ backgroundColor: activeWorld.theme.glow }}
                 aria-hidden="true"
               />
-              <div className="relative h-64 w-64 sm:h-80 sm:w-80 xl:h-[26rem] xl:w-[26rem] rounded-full overflow-hidden shadow-[0_35px_90px_rgba(0,0,0,0.6)] ring-2 ring-white/20">
+              <div className="relative h-64 w-64 sm:h-80 sm:w-80 xl:h-[29rem] xl:w-[29rem] rounded-full overflow-hidden shadow-[0_35px_90px_rgba(0,0,0,0.6)] ring-2 ring-white/20">
                 <img
                   src={activeWorld.image}
                   alt={activeWorld.alt}
@@ -500,55 +488,6 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
                 />
               </div>
             </div>
-          </div>
-
-          {/* Right: Live Genie MCP Guardrail Trace Preview */}
-          <div
-            ref={heroCardRef}
-            className="order-3 hidden lg:block rounded-3xl border border-white/15 bg-black/40 p-5 backdrop-blur-xl shadow-2xl"
-          >
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-white">
-                <Terminal className="h-4 w-4 text-emerald-300" aria-hidden="true" />
-                Live MCP Trace
-              </div>
-              <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-200">
-                Guardrailed
-              </span>
-            </div>
-
-            <div className="mt-3.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-white/90">
-              <span className="block text-[10px] uppercase tracking-wider text-white/60">
-                Sample Genie Prompt
-              </span>
-              &ldquo;{activeWorld.geniePrompt}&rdquo;
-            </div>
-
-            <ul className="mt-3.5 space-y-2.5">
-              {activeWorld.guardrailTrace.map((step) => (
-                <li
-                  key={step.label}
-                  className="flex items-start gap-2.5 rounded-xl border border-white/10 bg-black/35 px-3 py-2"
-                >
-                  <CheckCircle2
-                    className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
-                      step.tone === "safe"
-                        ? "text-emerald-300"
-                        : step.tone === "gate"
-                          ? "text-amber-300"
-                          : "text-sky-300"
-                    }`}
-                    aria-hidden="true"
-                  />
-                  <div className="min-w-0">
-                    <div className="font-mono text-[11px] font-semibold text-white">
-                      {step.label}
-                    </div>
-                    <div className="text-[11px] text-white/75">{step.detail}</div>
-                  </div>
-                </li>
-              ))}
-            </ul>
           </div>
         </div>
 
