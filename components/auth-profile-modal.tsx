@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { SUPPORTED_CITIES } from "@/src/domain/cities";
 import { CANONICAL_ALLERGENS, type UserDiet } from "@/src/domain/guardrails";
@@ -75,11 +75,13 @@ function formatFirebaseAuthError(err: unknown): string {
 export function AuthProfileModal({
   mode,
   user,
+  closable = false,
   onClose,
   onSuccess,
 }: {
   mode: "auth" | "profile";
   user: ClientUser | null;
+  closable?: boolean;
   onClose: () => void;
   onSuccess: (user: ClientUser) => void;
 }) {
@@ -95,6 +97,17 @@ export function AuthProfileModal({
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const canClose = mode === "profile" || closable;
+
+  useEffect(() => {
+    if (!canClose) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [canClose, onClose]);
 
   const toggleAllergen = (a: string) => {
     setAllergens((prev) =>
@@ -264,8 +277,17 @@ export function AuthProfileModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[1px]">
-      <div className="w-full max-w-md rounded-2xl border border-neutral-200 bg-white p-5 shadow-xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+      onClick={(e) => {
+        if (canClose && e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="w-full max-w-md rounded-2xl border border-neutral-200 bg-white p-5 text-neutral-900 shadow-2xl"
+      >
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-base font-bold text-neutral-900">
             {mode === "profile"
@@ -274,11 +296,12 @@ export function AuthProfileModal({
                 ? "Sign in to Twiggy Genie"
                 : "Create Account"}
           </h2>
-          {mode === "profile" && (
+          {canClose && (
             <button
               type="button"
               onClick={onClose}
-              className="rounded p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+              aria-label="Close modal"
+              className="cursor-pointer rounded p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
             >
               <X className="h-4 w-4" />
             </button>

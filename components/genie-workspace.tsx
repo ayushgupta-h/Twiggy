@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { LogOut, Send, ShieldCheck, Sparkles, User } from "lucide-react";
@@ -37,12 +39,19 @@ function extractOrderIdFromOutput(output: unknown): string | null {
   return null;
 }
 
-export function GenieWorkspace({ initialUser }: { initialUser: ClientUser | null }) {
+export function GenieWorkspace({
+  initialUser,
+  initialPrompt,
+}: {
+  initialUser: ClientUser | null;
+  initialPrompt?: string;
+}) {
+  const router = useRouter();
   const [user, setUser] = useState<ClientUser | null>(initialUser);
   const [showProfile, setShowProfile] = useState(false);
   const [cart, setCart] = useState<CartSidebarData | null>(null);
   const [orders, setOrders] = useState<TrackedOrderData[]>([]);
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(initialPrompt ?? "");
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [weatherRefreshKey, setWeatherRefreshKey] = useState(0);
 
@@ -129,6 +138,8 @@ export function GenieWorkspace({ initialUser }: { initialUser: ClientUser | null
     setCart(null);
     setOrders([]);
     setMessages([]);
+    router.push("/");
+    router.refresh();
   };
 
   const handleClearCart = async () => {
@@ -140,7 +151,7 @@ export function GenieWorkspace({ initialUser }: { initialUser: ClientUser | null
     <div className="flex h-screen flex-col bg-white text-neutral-900">
       {/* Header */}
       <header className="flex h-14 shrink-0 items-center justify-between border-b border-neutral-200 bg-white px-4">
-        <div className="flex items-center gap-2.5">
+        <Link href="/" className="flex items-center gap-2.5 hover:opacity-85 transition">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-orange-600 text-white shadow-sm">
             <Sparkles className="h-4 w-4" />
           </div>
@@ -150,7 +161,7 @@ export function GenieWorkspace({ initialUser }: { initialUser: ClientUser | null
               MCP-native food commerce · Guardrailed
             </p>
           </div>
-        </div>
+        </Link>
 
         {user && (
           <div className="flex items-center gap-2">
@@ -377,8 +388,9 @@ export function GenieWorkspace({ initialUser }: { initialUser: ClientUser | null
       {!user && (
         <AuthProfileModal
           mode="auth"
+          closable
           user={null}
-          onClose={() => {}}
+          onClose={() => router.push("/")}
           onSuccess={(u) => {
             setUser(u);
             setWeatherRefreshKey((k) => k + 1);
