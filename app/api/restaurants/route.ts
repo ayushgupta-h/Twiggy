@@ -1,0 +1,53 @@
+import { NextResponse } from "next/server";
+import { authenticateRequest } from "@/src/services/auth-service";
+import { searchRestaurants } from "@/src/services/commerce-service";
+
+function parseNumber(val: string | null): number | undefined {
+  if (val === null || val.trim() === "") return undefined;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+export async function GET(req: Request) {
+  const auth = await authenticateRequest(req);
+  if (!auth.ok) {
+    return NextResponse.json(
+      { ok: false, error: { code: auth.code, message: auth.message } },
+      { status: auth.status },
+    );
+  }
+
+  const url = new URL(req.url);
+  const sp = url.searchParams;
+  const result = await searchRestaurants(auth.user, {
+    query: sp.get("query") ?? sp.get("q") ?? undefined,
+    cuisine: sp.get("cuisine") ?? undefined,
+    city: sp.get("city") ?? undefined,
+    diet_override: sp.get("diet") ?? sp.get("diet_override") ?? undefined,
+    max_price: parseNumber(sp.get("max_price")),
+    min_rating: parseNumber(sp.get("min_rating")),
+    max_eta_mins: parseNumber(sp.get("max_eta_mins")),
+    spice_level: parseNumber(sp.get("spice_level")),
+    min_spice: parseNumber(sp.get("min_spice")),
+    max_spice: parseNumber(sp.get("max_spice")),
+    open_only: sp.get("open_only") === "false" ? false : true,
+    limit: parseNumber(sp.get("limit")),
+  });
+
+  if (!result.ok) {
+    return NextResponse.json(
+      { ok: false, error: { code: result.code, message: result.message, hint: result.hint } },
+      { status: result.status },
+    );
+  }
+
+  return NextResponse.json({
+    ok: true,
+    data: result.data,
+    meta: {
+      user_city: auth.user.city,
+      applied_guardrails: result.applied_guardrails,
+      warnings: result.warnings ?? [],
+    },
+  });
+}

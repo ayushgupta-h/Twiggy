@@ -1,0 +1,52 @@
+{
+  "name": "twiggy-genie",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:push": "drizzle-kit push",
+    "db:seed": "tsx src/db/seed.ts",
+    "eval": "tsx evals/run-evals.ts"
+  },
+  "dependencies": {
+    "@ai-sdk/google": "^4.0.148",
+    "@ai-sdk/groq": "^4.0.101",
+    "@ai-sdk/mcp": "^2.0.121",
+    "@ai-sdk/openai-compatible": "^3.0.111",
+    "@ai-sdk/react": "^4.0.213",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "ai": "^7.1.17",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "drizzle-orm": "^0.45.4",
+    "firebase": "^13.5.1",
+    "lucide-react": "^0.511.0",
+    "mcp-handler": "^2.6.0",
+    "next": "^16.5.3",
+    "postgres": "^3.4.5",
+    "react": "^19.2.1",
+    "react-dom": "^19.2.1",
+    "tailwind-merge": "^3.3.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@tailwindcss/postcss": "^4.1.0",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "dotenv": "^16.5.0",
+    "drizzle-kit": "^0.31.11",
+    "tailwindcss": "^4.1.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.4"
+  }
+}

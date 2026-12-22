@@ -1,0 +1,13 @@
+allowBuilds:
+  '@firebase/util': false
+  esbuild: true
+  protobufjs: false
+minimumReleaseAgeExclude:
+  - '@ai-sdk/gateway@4.0.178'
+  - '@ai-sdk/google@4.0.148'
+  - '@ai-sdk/groq@4.0.101'
+  - '@ai-sdk/mcp@2.0.121'
+  - '@ai-sdk/openai-compatible@3.0.111'
+  - '@ai-sdk/provider-utils@5.0.98'
+  - '@ai-sdk/react@4.0.213'
+  - ai@7.1.17

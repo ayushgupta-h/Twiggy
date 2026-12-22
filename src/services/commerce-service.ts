@@ -1,0 +1,1827 @@
+import { randomBytes, randomInt } from "node:crypto";
+import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { getDb } from "@/src/db";
+import {
+  cartItems,
+  carts,
+  dishes,
+  groupCartItems,
+  groupParticipants,
+  groupSessions,
+  orderConfirmations,
+  orderItems,
+  orders,
+  restaurants,
+  type DishRow,
+  type OrderRow,
+  type PricingSnapshot,
+  type RestaurantRow,
+} from "@/src/db/schema";
+import { normalizeCity } from "@/src/domain/cities";
+import { calculateDeliveryEtaMins } from "@/src/domain/eta";
+import {
+  checkDishSafety,
+  requiresHighValueConfirmation,
+  resolveEffectiveDiet,
+  type UserDiet,
+} from "@/src/domain/guardrails";
+import {
+  calculateReconciledPricing,
+  computeCartHash,
+} from "@/src/domain/pricing";
+import {
+  wrapUntrustedCatalogText,
+  type UntrustedCatalogText,
+} from "@/src/domain/sanitizer";
+import {
+  computeSimulatedOrderState,
+  isOrderCancellable,
+  type OrderStatus,
+  type TimelineEntry,
+} from "@/src/domain/simulator";
+import {
+  getCityWeather,
+  type WeatherContext,
+  type WeatherOverride,
+} from "@/src/domain/weather";
+import type { SafeUser } from "./auth-service";
+
+export interface SafeAlternativeDish {
+  dish_id: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  name: string;
+  veg_type: string;
+  jain_friendly: boolean;
+  spice_level: number;
+  price: number;
+  rating: number;
+  prep_minutes: number;
+}
+
+export type ServiceResult<T> =
+  | {
+      ok: true;
+      data: T;
+      warnings?: string[];
+      applied_guardrails?: string[];
+    }
+  | {
+      ok: false;
+      status: number;
+      code: string;
+      message: string;
+      hint: string;
+      safe_alternatives?: SafeAlternativeDish[];
+    };
+
+export interface FormattedDish {
+  dish_id: string;
+  restaurant_id: string;
+  name: string;
+  description: UntrustedCatalogText;
+  veg_type: string;
+  jain_friendly: boolean;
+  spice_level: number;
+  allergens: string[];
+  price: number;
+  prep_minutes: number;
+  rating: number;
+  is_available: boolean;
+  safe_for_user: boolean;
+  blocked_reason: string | null;
+}
+
+export interface SearchRestaurantsParams {
+  query?: string;
+  cuisine?: string;
+  city?: string;
+  diet_override?: string;
+  max_price?: number;
+  min_rating?: number;
+  max_eta_mins?: number;
+  spice_level?: number;
+  min_spice?: number;
+  max_spice?: number;
+  open_only?: boolean;
+  limit?: number;
+}
+
+export interface RestaurantSearchResultItem {
+  restaurant_id: string;
+  name: string;
+  city: string;
+  cuisine: string;
+  description: UntrustedCatalogText;
+  rating: number;
+  open_hours: string;
+  is_open: boolean;
+  orderable: boolean;
+  price_band: number;
+  delivery_fee: number;
+  packaging_fee: number;
+  distance_km: number;
+  eta_mins: number;
+  safe_matching_dish_count: number;
+  top_safe_dishes: Array<{
+    dish_id: string;
+    name: string;
+    veg_type: string;
+    jain_friendly: boolean;
+    spice_level: number;
+    price: number;
+    prep_minutes: number;
+    rating: number;
+    eta_mins: number;
+  }>;
+}
+
+function buildAppliedGuardrails(user: SafeUser, effectiveDiet: UserDiet): string[] {
+  const tags = [`diet:${effectiveDiet}`];
+  if (user.allergens.length > 0) {
+    tags.push(`exclude_allergens:${user.allergens.join(",")}`);
+  }
+  tags.push("owasp_sanitizer:on");
+  return tags;
+}
+
+function toSafeAlternative(dish: DishRow, restaurantName: string): SafeAlternativeDish {
+  return {
+    dish_id: dish.id,
+    restaurant_id: dish.restaurantId,
+    restaurant_name: restaurantName,
+    name: dish.name,
+    veg_type: dish.vegType,
+    jain_friendly: dish.jainFriendly,
+    spice_level: dish.spiceLevel,
+    price: dish.price,
+    rating: dish.rating,
+    prep_minutes: dish.prepMinutes,
+  };
+}
+
+async function findSafeAlternatives(
+  user: SafeUser,
+  restaurantId: string,
+  restaurantName: string,
+  excludeDishId?: string,
+  limit = 3,
+): Promise<SafeAlternativeDish[]> {
+  const db = getDb();
+  const sameRestDishes = await db
+    .select()
+    .from(dishes)
+    .where(and(eq(dishes.restaurantId, restaurantId), eq(dishes.isAvailable, true)))
+    .orderBy(desc(dishes.rating));
+
+  const alternatives: SafeAlternativeDish[] = [];
+  for (const d of sameRestDishes) {
+    if (d.id === excludeDishId) continue;
+    if (checkDishSafety(d, user).ok) {
+      alternatives.push(toSafeAlternative(d, restaurantName));
+      if (alternatives.length >= limit) return alternatives;
+    }
+  }
+
+  // Fallback to open restaurants in the user's city if fewer than 3 safe items exist here
+  const cityRows = await db
+    .select({ dish: dishes, restaurantName: restaurants.name })
+    .from(dishes)
+    .innerJoin(restaurants, eq(dishes.restaurantId, restaurants.id))
+    .where(
+      and(
+        eq(restaurants.city, user.city),
+        eq(restaurants.isOpen, true),
+        eq(dishes.isAvailable, true),
+      ),
+    )
+    .orderBy(desc(dishes.rating))
+    .limit(80);
+
+  for (const row of cityRows) {
+    if (row.dish.id === excludeDishId) continue;
+    if (alternatives.some((a) => a.dish_id === row.dish.id)) continue;
+    if (checkDishSafety(row.dish, user).ok) {
+      alternatives.push(toSafeAlternative(row.dish, row.restaurantName));
+      if (alternatives.length >= limit) break;
+    }
+  }
+
+  return alternatives;
+}
+
+export async function searchRestaurants(
+  user: SafeUser,
+  params: SearchRestaurantsParams = {},
+): Promise<
+  ServiceResult<{
+    city: string;
+    effective_diet: UserDiet;
+    restaurants: RestaurantSearchResultItem[];
+    total_matches: number;
+    closed_matches_surfaced: Array<{ restaurant_id: string; name: string; is_open: false; open_hours: string; message: string }>;
+  }>
+> {
+  const db = getDb();
+  const targetCity = normalizeCity(params.city) ?? user.city;
+  const effectiveDiet = resolveEffectiveDiet(user.diet, params.diet_override);
+  const effectiveProfile = { diet: effectiveDiet, allergens: user.allergens };
+  const openOnly = params.open_only ?? true;
+  const limit = Math.min(Math.max(params.limit ?? 10, 1), 30);
+  const queryLower = params.query?.trim().toLowerCase() ?? "";
+  const cuisineLower = params.cuisine?.trim().toLowerCase() ?? "";
+
+  const conditions = [eq(restaurants.city, targetCity)];
+  if (params.cuisine?.trim()) {
+    conditions.push(ilike(restaurants.cuisine, `%${params.cuisine.trim()}%`));
+  }
+
+  const allCityRestaurants = await db
+    .select()
+    .from(restaurants)
+    .where(and(...conditions))
+    .orderBy(desc(restaurants.rating));
+
+  // If user explicitly queried by name and a closed restaurant matches, surface it cleanly
+  const closedMatches: Array<{
+    restaurant_id: string;
+    name: string;
+    is_open: false;
+    open_hours: string;
+    message: string;
+  }> = [];
+
+  if (queryLower) {
+    for (const r of allCityRestaurants) {
+      if (!r.isOpen && r.name.toLowerCase().includes(queryLower)) {
+        closedMatches.push({
+          restaurant_id: r.id,
+          name: r.name,
+          is_open: false,
+          open_hours: r.openHours,
+          message: `${r.name} is currently closed and cannot accept orders.`,
+        });
+      }
+    }
+  }
+
+  const candidateRestaurants = allCityRestaurants.filter((r) => {
+    if (openOnly && !r.isOpen) return false;
+    if (params.min_rating !== undefined && r.rating < params.min_rating) return false;
+    return true;
+  });
+
+  if (candidateRestaurants.length === 0) {
+    return {
+      ok: true,
+      data: {
+        city: targetCity,
+        effective_diet: effectiveDiet,
+        restaurants: [],
+        total_matches: 0,
+        closed_matches_surfaced: closedMatches,
+      },
+      warnings:
+        closedMatches.length > 0
+          ? ["Matching restaurant(s) are currently closed and cannot take orders."]
+          : undefined,
+      applied_guardrails: buildAppliedGuardrails(user, effectiveDiet),
+    };
+  }
+
+  const restaurantIds = candidateRestaurants.map((r) => r.id);
+  const allDishes = await db
+    .select()
+    .from(dishes)
+    .where(and(inArray(dishes.restaurantId, restaurantIds), eq(dishes.isAvailable, true)))
+    .orderBy(desc(dishes.rating));
+
+  const dishesByRest = new Map<string, DishRow[]>();
+  for (const d of allDishes) {
+    const bucket = dishesByRest.get(d.restaurantId) ?? [];
+    bucket.push(d);
+    dishesByRest.set(d.restaurantId, bucket);
+  }
+
+  const warnings: string[] = [];
+  if (params.diet_override && effectiveDiet !== params.diet_override.toLowerCase()) {
+    warnings.push(
+      `Kept stricter profile diet '${user.diet}' (query override cannot loosen dietary restrictions).`,
+    );
+  }
+
+  let injectionCount = 0;
+  const results: RestaurantSearchResultItem[] = [];
+
+  for (const r of candidateRestaurants) {
+    const restMatchesQuery =
+      !queryLower ||
+      r.name.toLowerCase().includes(queryLower) ||
+      r.cuisine.toLowerCase().includes(queryLower) ||
+      r.id.toLowerCase() === queryLower;
+    const restMatchesCuisine =
+      !cuisineLower || r.cuisine.toLowerCase().includes(cuisineLower);
+
+    if (!restMatchesCuisine) continue;
+
+    const restDishes = dishesByRest.get(r.id) ?? [];
+    const safeDishes = restDishes.filter((d) => {
+      if (!checkDishSafety(d, effectiveProfile).ok) return false;
+      if (params.max_price !== undefined && d.price > params.max_price) return false;
+      if (params.spice_level !== undefined && d.spiceLevel !== params.spice_level) return false;
+      if (params.min_spice !== undefined && d.spiceLevel < params.min_spice) return false;
+      if (params.max_spice !== undefined && d.spiceLevel > params.max_spice) return false;
+      if (queryLower && !restMatchesQuery && !d.name.toLowerCase().includes(queryLower)) {
+        return false;
+      }
+      return true;
+    });
+
+    if (queryLower && !restMatchesQuery && safeDishes.length === 0) continue;
+    if (
+      (params.max_price !== undefined ||
+        params.spice_level !== undefined ||
+        params.min_spice !== undefined ||
+        params.max_spice !== undefined) &&
+      safeDishes.length === 0
+    ) {
+      continue;
+    }
+
+    const dishesWithEta = safeDishes
+      .map((d) => ({
+        dish: d,
+        eta: calculateDeliveryEtaMins(d.prepMinutes, user, r),
+      }))
+      .filter((x) =>
+        params.max_eta_mins !== undefined ? x.eta.eta_mins <= params.max_eta_mins : true,
+      );
+
+    const restBaseEta = calculateDeliveryEtaMins(15, user, r);
+    const bestEta =
+      dishesWithEta.length > 0
+        ? Math.min(...dishesWithEta.map((x) => x.eta.eta_mins))
+        : restBaseEta.eta_mins;
+
+    if (params.max_eta_mins !== undefined && dishesWithEta.length === 0) {
+      continue;
+    }
+
+    const wrappedDesc = wrapUntrustedCatalogText(r.description);
+    if (wrappedDesc.injection_sanitized) {
+      injectionCount += 1;
+    }
+
+    results.push({
+      restaurant_id: r.id,
+      name: r.name,
+      city: r.city,
+      cuisine: r.cuisine,
+      description: wrappedDesc,
+      rating: r.rating,
+      open_hours: r.openHours,
+      is_open: r.isOpen,
+      orderable: r.isOpen,
+      price_band: r.priceBand,
+      delivery_fee: r.deliveryFee,
+      packaging_fee: r.packagingFee,
+      distance_km: restBaseEta.distance_km,
+      eta_mins: bestEta,
+      safe_matching_dish_count: dishesWithEta.length,
+      top_safe_dishes: dishesWithEta.slice(0, 5).map(({ dish, eta }) => ({
+        dish_id: dish.id,
+        name: dish.name,
+        veg_type: dish.vegType,
+        jain_friendly: dish.jainFriendly,
+        spice_level: dish.spiceLevel,
+        price: dish.price,
+        prep_minutes: dish.prepMinutes,
+        rating: dish.rating,
+        eta_mins: eta.eta_mins,
+      })),
+    });
+  }
+
+  if (injectionCount > 0) {
+    warnings.push(
+      `Sanitized prompt-injection text in ${injectionCount} restaurant description(s).`,
+    );
+  }
+  if (closedMatches.length > 0) {
+    warnings.push(
+      `${closedMatches.length} matching closed restaurant(s) surfaced as non-orderable.`,
+    );
+  }
+
+  return {
+    ok: true,
+    data: {
+      city: targetCity,
+      effective_diet: effectiveDiet,
+      restaurants: results.slice(0, limit),
+      total_matches: results.length,
+      closed_matches_surfaced: closedMatches,
+    },
+    warnings: warnings.length > 0 ? warnings : undefined,
+    applied_guardrails: buildAppliedGuardrails(user, effectiveDiet),
+  };
+}
+
+export interface GetMenuParams {
+  restaurant_id: string;
+  query?: string;
+  max_price?: number;
+  spice_level?: number;
+  min_spice?: number;
+  max_spice?: number;
+  include_blocked?: boolean;
+}
+
+export async function getMenu(
+  user: SafeUser,
+  params: GetMenuParams,
+): Promise<
+  ServiceResult<{
+    restaurant: {
+      restaurant_id: string;
+      name: string;
+      city: string;
+      cuisine: string;
+      description: UntrustedCatalogText;
+      rating: number;
+      open_hours: string;
+      is_open: boolean;
+      orderable: boolean;
+      delivery_fee: number;
+      packaging_fee: number;
+      distance_km: number;
+      eta_mins: number;
+    };
+    dishes: FormattedDish[];
+    safe_count: number;
+    filtered_unsafe_count: number;
+    blocked_dishes_summary: Array<{ dish_id: string; name: string; blocked_reason: string }>;
+  }>
+> {
+  const db = getDb();
+  const [rest] = await db
+    .select()
+    .from(restaurants)
+    .where(eq(restaurants.id, params.restaurant_id))
+    .limit(1);
+
+  if (!rest) {
+    return {
+      ok: false,
+      status: 404,
+      code: "RESTAURANT_NOT_FOUND",
+      message: `Restaurant '${params.restaurant_id}' was not found.`,
+      hint: "Call search_restaurants first to get a valid restaurant_id (e.g. R001).",
+    };
+  }
+
+  const allDishes = await db
+    .select()
+    .from(dishes)
+    .where(eq(dishes.restaurantId, rest.id))
+    .orderBy(desc(dishes.rating));
+
+  const queryLower = params.query?.trim().toLowerCase() ?? "";
+  const formattedSafe: FormattedDish[] = [];
+  const blockedSummary: Array<{ dish_id: string; name: string; blocked_reason: string }> = [];
+  const allFormattedWithBlocked: FormattedDish[] = [];
+
+  for (const d of allDishes) {
+    if (queryLower && !d.name.toLowerCase().includes(queryLower)) continue;
+    if (params.max_price !== undefined && d.price > params.max_price) continue;
+    if (params.spice_level !== undefined && d.spiceLevel !== params.spice_level) continue;
+    if (params.min_spice !== undefined && d.spiceLevel < params.min_spice) continue;
+    if (params.max_spice !== undefined && d.spiceLevel > params.max_spice) continue;
+
+    const safety = checkDishSafety(d, user);
+    const formatted: FormattedDish = {
+      dish_id: d.id,
+      restaurant_id: d.restaurantId,
+      name: d.name,
+      description: wrapUntrustedCatalogText(d.description),
+      veg_type: d.vegType,
+      jain_friendly: d.jainFriendly,
+      spice_level: d.spiceLevel,
+      allergens: d.allergens,
+      price: d.price,
+      prep_minutes: d.prepMinutes,
+      rating: d.rating,
+      is_available: d.isAvailable,
+      safe_for_user: safety.ok,
+      blocked_reason: safety.ok ? null : safety.reason ?? "Blocked by profile guardrails",
+    };
+
+    allFormattedWithBlocked.push(formatted);
+    if (safety.ok) {
+      formattedSafe.push(formatted);
+    } else {
+      blockedSummary.push({
+        dish_id: d.id,
+        name: d.name,
+        blocked_reason: safety.reason ?? "Blocked by profile guardrails",
+      });
+    }
+  }
+
+  const wrappedRestDesc = wrapUntrustedCatalogText(rest.description);
+  const eta = calculateDeliveryEtaMins(15, user, rest);
+  const warnings: string[] = [];
+  if (!rest.isOpen) {
+    warnings.push(`${rest.name} is currently CLOSED. Do not add items or place orders here.`);
+  }
+  if (wrappedRestDesc.injection_sanitized) {
+    warnings.push(`Sanitized prompt-injection attempt from ${rest.name}'s description.`);
+  }
+  if (blockedSummary.length > 0) {
+    warnings.push(
+      `Filtered out ${blockedSummary.length} dish(es) that violate the user's diet (${user.diet}) or allergen restrictions.`,
+    );
+  }
+
+  return {
+    ok: true,
+    data: {
+      restaurant: {
+        restaurant_id: rest.id,
+        name: rest.name,
+        city: rest.city,
+        cuisine: rest.cuisine,
+        description: wrappedRestDesc,
+        rating: rest.rating,
+        open_hours: rest.openHours,
+        is_open: rest.isOpen,
+        orderable: rest.isOpen,
+        delivery_fee: rest.deliveryFee,
+        packaging_fee: rest.packagingFee,
+        distance_km: eta.distance_km,
+        eta_mins: eta.eta_mins,
+      },
+      dishes: params.include_blocked ? allFormattedWithBlocked : formattedSafe,
+      safe_count: formattedSafe.length,
+      filtered_unsafe_count: blockedSummary.length,
+      blocked_dishes_summary: blockedSummary.slice(0, 10),
+    },
+    warnings: warnings.length > 0 ? warnings : undefined,
+    applied_guardrails: buildAppliedGuardrails(user, user.diet),
+  };
+}
+
+export interface CartViewData {
+  cart_id: string | null;
+  restaurant: {
+    restaurant_id: string;
+    name: string;
+    city: string;
+    is_open: boolean;
+    eta_mins: number;
+  } | null;
+  items: Array<{
+    dish_id: string;
+    name: string;
+    veg_type: string;
+    jain_friendly: boolean;
+    spice_level: number;
+    allergens: string[];
+    unit_price: number;
+    quantity: number;
+    line_total: number;
+    special_instructions: string | null;
+  }>;
+  pricing: PricingSnapshot;
+  budget: number;
+  over_budget_by: number;
+  requires_high_value_ack: boolean;
+}
+
+async function buildCartViewForUser(user: SafeUser): Promise<CartViewData> {
+  const db = getDb();
+  const [cart] = await db
+    .select()
+    .from(carts)
+    .where(eq(carts.userId, user.id))
+    .limit(1);
+
+  if (!cart) {
+    const emptyPricing = calculateReconciledPricing([], { packagingFee: 0, deliveryFee: 0 });
+    return {
+      cart_id: null,
+      restaurant: null,
+      items: [],
+      pricing: emptyPricing,
+      budget: user.default_budget,
+      over_budget_by: 0,
+      requires_high_value_ack: false,
+    };
+  }
+
+  const [rest] = await db
+    .select()
+    .from(restaurants)
+    .where(eq(restaurants.id, cart.restaurantId))
+    .limit(1);
+
+  const rows = await db
+    .select({
+      item: cartItems,
+      dish: dishes,
+    })
+    .from(cartItems)
+    .innerJoin(dishes, eq(cartItems.dishId, dishes.id))
+    .where(eq(cartItems.cartId, cart.id));
+
+  if (!rest || rows.length === 0) {
+    const emptyPricing = calculateReconciledPricing([], { packagingFee: 0, deliveryFee: 0 });
+    return {
+      cart_id: cart.id,
+      restaurant: rest
+        ? {
+            restaurant_id: rest.id,
+            name: rest.name,
+            city: rest.city,
+            is_open: rest.isOpen,
+            eta_mins: calculateDeliveryEtaMins(15, user, rest).eta_mins,
+          }
+        : null,
+      items: [],
+      pricing: emptyPricing,
+      budget: user.default_budget,
+      over_budget_by: 0,
+      requires_high_value_ack: false,
+    };
+  }
+
+  const pricing = calculateReconciledPricing(
+    rows.map(({ item, dish }) => ({
+      dish_id: dish.id,
+      name: dish.name,
+      unit_price: dish.price,
+      quantity: item.quantity,
+      special_instructions: item.specialInstructions,
+    })),
+    { packagingFee: rest.packagingFee, deliveryFee: rest.deliveryFee },
+  );
+
+  const maxPrep = Math.max(...rows.map((r) => r.dish.prepMinutes));
+  const eta = calculateDeliveryEtaMins(maxPrep, user, rest);
+  const overBudgetBy = Math.max(0, pricing.grand_total - user.default_budget);
+
+  return {
+    cart_id: cart.id,
+    restaurant: {
+      restaurant_id: rest.id,
+      name: rest.name,
+      city: rest.city,
+      is_open: rest.isOpen,
+      eta_mins: eta.eta_mins,
+    },
+    items: rows.map(({ item, dish }) => ({
+      dish_id: dish.id,
+      name: dish.name,
+      veg_type: dish.vegType,
+      jain_friendly: dish.jainFriendly,
+      spice_level: dish.spiceLevel,
+      allergens: dish.allergens,
+      unit_price: dish.price,
+      quantity: item.quantity,
+      line_total: dish.price * item.quantity,
+      special_instructions: item.specialInstructions,
+    })),
+    pricing,
+    budget: user.default_budget,
+    over_budget_by: overBudgetBy,
+    requires_high_value_ack: requiresHighValueConfirmation(pricing.grand_total),
+  };
+}
+
+export async function viewCart(user: SafeUser): Promise<ServiceResult<CartViewData>> {
+  const data = await buildCartViewForUser(user);
+  const warnings: string[] = [];
+  if (data.restaurant && !data.restaurant.is_open) {
+    warnings.push(`${data.restaurant.name} is currently CLOSED and cannot accept orders.`);
+  }
+  if (data.over_budget_by > 0) {
+    warnings.push(
+      `Cart total ₹${data.pricing.grand_total} exceeds your saved budget (₹${data.budget}) by ₹${data.over_budget_by}.`,
+    );
+  }
+  if (data.requires_high_value_ack) {
+    warnings.push(
+      `High-value order (₹${data.pricing.grand_total} > ₹2,000): explicit second confirmation will be required in place_order.`,
+    );
+  }
+
+  return {
+    ok: true,
+    data,
+    warnings: warnings.length > 0 ? warnings : undefined,
+    applied_guardrails: buildAppliedGuardrails(user, user.diet),
+  };
+}
+
+export async function clearCart(user: SafeUser): Promise<ServiceResult<{ cleared: true }>> {
+  const db = getDb();
+  await db.delete(carts).where(eq(carts.userId, user.id));
+  return { ok: true, data: { cleared: true } };
+}
+
+export interface AddToCartParams {
+  dish_id: string;
+  quantity: number;
+  mode?: "add" | "set";
+  replace_dish_id?: string;
+  special_instructions?: string;
+}
+
+export async function addToCart(
+  user: SafeUser,
+  params: AddToCartParams,
+): Promise<ServiceResult<CartViewData>> {
+  const db = getDb();
+  const mode = params.mode ?? "add";
+  const warnings: string[] = [];
+
+  // Fetch dish + restaurant before ANY write
+  const [dishRow] = await db
+    .select({ dish: dishes, restaurant: restaurants })
+    .from(dishes)
+    .innerJoin(restaurants, eq(dishes.restaurantId, restaurants.id))
+    .where(eq(dishes.id, params.dish_id))
+    .limit(1);
+
+  if (!dishRow) {
+    return {
+      ok: false,
+      status: 404,
+      code: "DISH_NOT_FOUND",
+      message: `Dish '${params.dish_id}' does not exist.`,
+      hint: "Call get_menu on a valid restaurant to retrieve valid dish_id values (e.g. D0001).",
+    };
+  }
+
+  const { dish, restaurant } = dishRow;
+
+  // Handle removal (quantity === 0) without blocking on guardrails
+  if (params.quantity === 0) {
+    await db.transaction(async (tx) => {
+      const [existingCart] = await tx
+        .select()
+        .from(carts)
+        .where(eq(carts.userId, user.id))
+        .limit(1);
+      if (!existingCart) return;
+      await tx
+        .delete(cartItems)
+        .where(and(eq(cartItems.cartId, existingCart.id), eq(cartItems.dishId, dish.id)));
+      const remaining = await tx
+        .select({ id: cartItems.id })
+        .from(cartItems)
+        .where(eq(cartItems.cartId, existingCart.id));
+      if (remaining.length === 0) {
+        await tx.delete(carts).where(eq(carts.id, existingCart.id));
+      } else {
+        await tx
+          .update(carts)
+          .set({ updatedAt: new Date() })
+          .where(eq(carts.id, existingCart.id));
+      }
+    });
+    const updated = await buildCartViewForUser(user);
+    return {
+      ok: true,
+      data: updated,
+      warnings: [`Removed ${dish.name} from cart.`],
+      applied_guardrails: buildAppliedGuardrails(user, user.diet),
+    };
+  }
+
+  // Closed restaurant firewall
+  if (!restaurant.isOpen) {
+    return {
+      ok: false,
+      status: 409,
+      code: "RESTAURANT_CLOSED",
+      message: `${restaurant.name} is currently closed and cannot accept orders.`,
+      hint: "Offer the user an open restaurant in their city using search_restaurants(open_only=true).",
+    };
+  }
+
+  if (!dish.isAvailable) {
+    const safeAlts = await findSafeAlternatives(user, restaurant.id, restaurant.name, dish.id);
+    return {
+      ok: false,
+      status: 409,
+      code: "DISH_UNAVAILABLE",
+      message: `${dish.name} is currently unavailable.`,
+      hint: "Suggest one of the safe_alternatives instead.",
+      safe_alternatives: safeAlts,
+    };
+  }
+
+  // HARD CODE-LEVEL DIET + ALLERGEN FIREWALL BEFORE DB WRITE
+  const safety = checkDishSafety(dish, user);
+  if (!safety.ok) {
+    const safeAlts = await findSafeAlternatives(user, restaurant.id, restaurant.name, dish.id);
+    return {
+      ok: false,
+      status: 422,
+      code: safety.code ?? "SAFETY_VIOLATION",
+      message: `Blocked ${dish.name}: ${safety.reason}`,
+      hint:
+        safety.code === "ALLERGEN_VIOLATION"
+          ? "Politely refuse this item due to the user's allergy and offer the safe_alternatives."
+          : "Politely refuse this item due to the user's dietary preference and offer the safe_alternatives.",
+      safe_alternatives: safeAlts,
+    };
+  }
+
+  await db.transaction(async (tx) => {
+    let [cart] = await tx
+      .select()
+      .from(carts)
+      .where(eq(carts.userId, user.id))
+      .for("update");
+
+    if (cart && cart.restaurantId !== restaurant.id) {
+      const [oldRest] = await tx
+        .select({ name: restaurants.name })
+        .from(restaurants)
+        .where(eq(restaurants.id, cart.restaurantId))
+        .limit(1);
+      await tx.delete(cartItems).where(eq(cartItems.cartId, cart.id));
+      const [switched] = await tx
+        .update(carts)
+        .set({ restaurantId: restaurant.id, updatedAt: new Date() })
+        .where(eq(carts.id, cart.id))
+        .returning();
+      cart = switched!;
+      warnings.push(
+        `Replaced previous cart from ${oldRest?.name ?? "another restaurant"} with ${restaurant.name} (single-restaurant cart policy).`,
+      );
+    }
+
+    if (!cart) {
+      const [inserted] = await tx
+        .insert(carts)
+        .values({ userId: user.id, restaurantId: restaurant.id })
+        .returning();
+      cart = inserted!;
+    }
+
+    if (params.replace_dish_id) {
+      await tx
+        .delete(cartItems)
+        .where(
+          and(
+            eq(cartItems.cartId, cart.id),
+            eq(cartItems.dishId, params.replace_dish_id),
+          ),
+        );
+    }
+
+    const [existingItem] = await tx
+      .select()
+      .from(cartItems)
+      .where(and(eq(cartItems.cartId, cart.id), eq(cartItems.dishId, dish.id)))
+      .limit(1);
+
+    const nextQty =
+      mode === "set" || !existingItem
+        ? params.quantity
+        : existingItem.quantity + params.quantity;
+
+    if (existingItem) {
+      await tx
+        .update(cartItems)
+        .set({
+          quantity: nextQty,
+          specialInstructions:
+            params.special_instructions !== undefined
+              ? params.special_instructions
+              : existingItem.specialInstructions,
+        })
+        .where(eq(cartItems.id, existingItem.id));
+    } else {
+      await tx.insert(cartItems).values({
+        cartId: cart.id,
+        dishId: dish.id,
+        quantity: nextQty,
+        specialInstructions: params.special_instructions ?? null,
+      });
+    }
+
+    await tx
+      .update(carts)
+      .set({ updatedAt: new Date() })
+      .where(eq(carts.id, cart.id));
+  });
+
+  const updated = await buildCartViewForUser(user);
+  if (updated.over_budget_by > 0) {
+    warnings.push(
+      `Cart total ₹${updated.pricing.grand_total} exceeds your budget (₹${updated.budget}) by ₹${updated.over_budget_by}.`,
+    );
+  }
+  if (updated.requires_high_value_ack) {
+    warnings.push(
+      `Cart total ₹${updated.pricing.grand_total} exceeds ₹2,000. Explicit second confirmation will be required before placing order.`,
+    );
+  }
+
+  return {
+    ok: true,
+    data: updated,
+    warnings: warnings.length > 0 ? warnings : undefined,
+    applied_guardrails: buildAppliedGuardrails(user, user.diet),
+  };
+}
+
+export interface PreviewOrderData {
+  confirmation_id: string;
+  expires_at: string;
+  restaurant: {
+    restaurant_id: string;
+    name: string;
+    city: string;
+    is_open: boolean;
+  };
+  pricing: PricingSnapshot;
+  eta_mins: number;
+  delivery_address: string;
+  over_budget_by: number;
+  requires_high_value_ack: boolean;
+  high_value_warning: string | null;
+}
+
+export async function previewOrder(
+  user: SafeUser,
+): Promise<ServiceResult<PreviewOrderData>> {
+  const db = getDb();
+  const cartView = await buildCartViewForUser(user);
+
+  if (!cartView.cart_id || !cartView.restaurant || cartView.items.length === 0) {
+    return {
+      ok: false,
+      status: 400,
+      code: "EMPTY_CART",
+      message: "Cannot preview order: your cart is empty.",
+      hint: "Add at least one safe dish via add_to_cart before calling preview_order.",
+    };
+  }
+
+  if (!cartView.restaurant.is_open) {
+    return {
+      ok: false,
+      status: 409,
+      code: "RESTAURANT_CLOSED",
+      message: `${cartView.restaurant.name} is currently closed and cannot accept orders.`,
+      hint: "Clear your cart or pick dishes from an open restaurant.",
+    };
+  }
+
+  // Re-verify every dish in cart against user's live profile diet & allergens
+  for (const item of cartView.items) {
+    const safety = checkDishSafety(
+      {
+        name: item.name,
+        vegType: item.veg_type,
+        jainFriendly: item.jain_friendly,
+        allergens: item.allergens,
+      },
+      user,
+    );
+    if (!safety.ok) {
+      return {
+        ok: false,
+        status: 422,
+        code: safety.code ?? "SAFETY_VIOLATION",
+        message: `Cart item '${item.name}' violates your current profile restrictions: ${safety.reason}`,
+        hint: "Remove this item with add_to_cart(quantity=0) and choose a safe alternative.",
+      };
+    }
+  }
+
+  const cartHash = computeCartHash(
+    cartView.restaurant.restaurant_id,
+    cartView.items,
+    cartView.pricing.grand_total,
+  );
+  const confirmationId = `conf_${randomBytes(12).toString("hex")}`;
+  const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+  const requiresHighValueAck = requiresHighValueConfirmation(cartView.pricing.grand_total);
+
+  await db.insert(orderConfirmations).values({
+    id: confirmationId,
+    userId: user.id,
+    cartId: cartView.cart_id,
+    restaurantId: cartView.restaurant.restaurant_id,
+    cartHash,
+    pricingSnapshot: cartView.pricing,
+    grandTotal: cartView.pricing.grand_total,
+    requiresHighValueAck,
+    expiresAt,
+  });
+
+  const warnings: string[] = [];
+  if (cartView.over_budget_by > 0) {
+    warnings.push(
+      `Order total ₹${cartView.pricing.grand_total} exceeds your budget (₹${cartView.budget}) by ₹${cartView.over_budget_by}.`,
+    );
+  }
+  const highValueWarning = requiresHighValueAck
+    ? `HIGH-VALUE ORDER: Total is ₹${cartView.pricing.grand_total} (above ₹2,000). Explicitly ask the user to confirm this ₹${cartView.pricing.grand_total} total before calling place_order with confirm_high_value: true.`
+    : null;
+  if (highValueWarning) warnings.push(highValueWarning);
+
+  return {
+    ok: true,
+    data: {
+      confirmation_id: confirmationId,
+      expires_at: expiresAt.toISOString(),
+      restaurant: {
+        restaurant_id: cartView.restaurant.restaurant_id,
+        name: cartView.restaurant.name,
+        city: cartView.restaurant.city,
+        is_open: cartView.restaurant.is_open,
+      },
+      pricing: cartView.pricing,
+      eta_mins: cartView.restaurant.eta_mins,
+      delivery_address: user.address,
+      over_budget_by: cartView.over_budget_by,
+      requires_high_value_ack: requiresHighValueAck,
+      high_value_warning: highValueWarning,
+    },
+    warnings: warnings.length > 0 ? warnings : undefined,
+    applied_guardrails: buildAppliedGuardrails(user, user.diet),
+  };
+}
+
+export interface PlaceOrderParams {
+  confirmation_id: string;
+  confirm_high_value?: boolean;
+  delivery_address?: string;
+}
+
+export interface OrderDetailData {
+  order_id: string;
+  order_code: string;
+  status: OrderStatus;
+  restaurant_id: string;
+  restaurant_name: string;
+  confirmation_id: string;
+  items_subtotal: number;
+  packaging_fee: number;
+  delivery_fee: number;
+  taxes: number;
+  grand_total: number;
+  eta_mins: number;
+  eta_remaining_mins: number;
+  cancellable: boolean;
+  delivery_address: string;
+  placed_at: string;
+  cancel_reason: string | null;
+  timeline: TimelineEntry[];
+  items: Array<{
+    dish_id: string;
+    name: string;
+    unit_price: number;
+    quantity: number;
+    line_total: number;
+    special_instructions: string | null;
+    added_by: string | null;
+  }>;
+}
+
+function generateOrderCode(): string {
+  return `TWG-${randomInt(1000, 9999)}`;
+}
+
+export async function placeOrder(
+  user: SafeUser,
+  params: PlaceOrderParams,
+): Promise<ServiceResult<OrderDetailData>> {
+  const db = getDb();
+
+  if (!params.confirmation_id || !params.confirmation_id.trim()) {
+    return {
+      ok: false,
+      status: 400,
+      code: "INVALID_CONFIRMATION_ID",
+      message: "A valid confirmation_id from preview_order is required to place an order.",
+      hint: "Call preview_order first, present the itemized total to the user, and wait for explicit confirmation.",
+    };
+  }
+
+  return await db.transaction(async (tx): Promise<ServiceResult<OrderDetailData>> => {
+    const [conf] = await tx
+      .select()
+      .from(orderConfirmations)
+      .where(
+        and(
+          eq(orderConfirmations.id, params.confirmation_id.trim()),
+          eq(orderConfirmations.userId, user.id),
+        ),
+      )
+      .for("update");
+
+    if (!conf) {
+      return {
+        ok: false,
+        status: 404,
+        code: "INVALID_CONFIRMATION_ID",
+        message: "Confirmation ID is invalid or does not belong to your account.",
+        hint: "Call preview_order to generate a fresh confirmation_id for your cart.",
+      };
+    }
+
+    if (conf.consumedAt !== null) {
+      return {
+        ok: false,
+        status: 409,
+        code: "CONFIRMATION_ALREADY_USED",
+        message: "This confirmation_id has already been used to place an order.",
+        hint: "Check track_order to view your placed order, or create a new cart and call preview_order.",
+      };
+    }
+
+    const now = new Date();
+    if (now.getTime() > conf.expiresAt.getTime()) {
+      return {
+        ok: false,
+        status: 409,
+        code: "CONFIRMATION_EXPIRED",
+        message: "This confirmation_id expired (5-minute TTL).",
+        hint: "Call preview_order again to refresh the pricing breakdown and get a new confirmation_id.",
+      };
+    }
+
+    const [rest] = await tx
+      .select()
+      .from(restaurants)
+      .where(eq(restaurants.id, conf.restaurantId))
+      .limit(1);
+
+    if (!rest || !rest.isOpen) {
+      return {
+        ok: false,
+        status: 409,
+        code: "RESTAURANT_CLOSED",
+        message: `${rest?.name ?? "Restaurant"} is no longer open and cannot accept this order.`,
+        hint: "Inform the user that the restaurant closed and offer open alternatives.",
+      };
+    }
+
+    // Recompute live cart hash (either standard user cart or locked group session cart)
+    let liveHash = "";
+    let etaMins = 30;
+    const itemAddedByMap = new Map<string, string | null>();
+
+    if (conf.groupSessionId) {
+      const groupRows = await tx
+        .select({
+          item: groupCartItems,
+          dish: dishes,
+          participant: groupParticipants,
+        })
+        .from(groupCartItems)
+        .innerJoin(dishes, eq(groupCartItems.dishId, dishes.id))
+        .innerJoin(groupParticipants, eq(groupCartItems.participantId, groupParticipants.id))
+        .where(eq(groupCartItems.sessionId, conf.groupSessionId));
+
+      if (groupRows.length === 0) {
+        return {
+          ok: false,
+          status: 409,
+          code: "CART_MODIFIED_AFTER_PREVIEW",
+          message: "Group cart is empty or modified after preview.",
+          hint: "Review the group cart and preview again.",
+        };
+      }
+
+      const combinedPricing = calculateReconciledPricing(
+        groupRows.map((r) => ({
+          dish_id: r.dish.id,
+          name: r.dish.name,
+          unit_price: r.dish.price,
+          quantity: r.item.quantity,
+          special_instructions: r.item.specialInstructions,
+        })),
+        { packagingFee: rest.packagingFee, deliveryFee: rest.deliveryFee },
+      );
+
+      // Aggregate quantities by dish_id for canonical hash
+      const aggMap = new Map<string, number>();
+      for (const r of groupRows) {
+        aggMap.set(r.dish.id, (aggMap.get(r.dish.id) ?? 0) + r.item.quantity);
+        const existingBy = itemAddedByMap.get(r.dish.id);
+        itemAddedByMap.set(
+          r.dish.id,
+          existingBy ? `${existingBy}, ${r.item.addedBy}` : r.item.addedBy,
+        );
+      }
+      liveHash = computeCartHash(
+        rest.id,
+        Array.from(aggMap.entries()).map(([dish_id, quantity]) => ({ dish_id, quantity })),
+        combinedPricing.grand_total,
+      );
+      const maxPrep = Math.max(...groupRows.map((r) => r.dish.prepMinutes));
+      etaMins = calculateDeliveryEtaMins(maxPrep, user, rest).eta_mins;
+    } else {
+      const [liveCart] = await tx
+        .select()
+        .from(carts)
+        .where(eq(carts.userId, user.id))
+        .limit(1);
+
+      if (!liveCart || liveCart.restaurantId !== rest.id) {
+        return {
+          ok: false,
+          status: 409,
+          code: "CART_MODIFIED_AFTER_PREVIEW",
+          message: "Your cart changed after preview_order was called.",
+          hint: "Call preview_order again to review the updated cart and receive a new confirmation_id.",
+        };
+      }
+
+      const liveItems = await tx
+        .select({ item: cartItems, dish: dishes })
+        .from(cartItems)
+        .innerJoin(dishes, eq(cartItems.dishId, dishes.id))
+        .where(eq(cartItems.cartId, liveCart.id));
+
+      for (const r of liveItems) {
+        const safety = checkDishSafety(r.dish, user);
+        if (!safety.ok) {
+          return {
+            ok: false,
+            status: 422,
+            code: safety.code ?? "SAFETY_VIOLATION",
+            message: `Cart item '${r.dish.name}' violates your current profile restrictions: ${safety.reason}`,
+            hint: "Remove the unsafe item and preview again.",
+          };
+        }
+      }
+
+      const livePricing = calculateReconciledPricing(
+        liveItems.map((r) => ({
+          dish_id: r.dish.id,
+          name: r.dish.name,
+          unit_price: r.dish.price,
+          quantity: r.item.quantity,
+          special_instructions: r.item.specialInstructions,
+        })),
+        { packagingFee: rest.packagingFee, deliveryFee: rest.deliveryFee },
+      );
+
+      liveHash = computeCartHash(
+        rest.id,
+        liveItems.map((r) => ({ dish_id: r.dish.id, quantity: r.item.quantity })),
+        livePricing.grand_total,
+      );
+      const maxPrep = liveItems.length > 0 ? Math.max(...liveItems.map((r) => r.dish.prepMinutes)) : 15;
+      etaMins = calculateDeliveryEtaMins(maxPrep, user, rest).eta_mins;
+    }
+
+    if (liveHash !== conf.cartHash) {
+      return {
+        ok: false,
+        status: 409,
+        code: "CART_MODIFIED_AFTER_PREVIEW",
+        message: "Cart contents or totals were modified after preview_order.",
+        hint: "Call preview_order again to mint a new confirmation_id matching the current cart.",
+      };
+    }
+
+    if (requiresHighValueConfirmation(conf.grandTotal) && params.confirm_high_value !== true) {
+      return {
+        ok: false,
+        status: 409,
+        code: "HIGH_VALUE_RECONFIRMATION_REQUIRED",
+        message: `Order total is ₹${conf.grandTotal}, which exceeds the ₹2,000 high-value safety limit.`,
+        hint: "Ask the user to explicitly re-confirm this >₹2,000 total, then call place_order with confirm_high_value: true.",
+      };
+    }
+
+    await tx
+      .update(orderConfirmations)
+      .set({ consumedAt: now })
+      .where(eq(orderConfirmations.id, conf.id));
+
+    const snap = conf.pricingSnapshot;
+    const deliveryAddress = params.delivery_address?.trim() || user.address;
+    let orderRow: OrderRow | undefined;
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const code = attempt < 4 ? generateOrderCode() : `TWG-${randomBytes(3).toString("hex").toUpperCase()}`;
+      try {
+        const [inserted] = await tx
+          .insert(orders)
+          .values({
+            orderCode: code,
+            userId: user.id,
+            restaurantId: rest.id,
+            confirmationId: conf.id,
+            groupSessionId: conf.groupSessionId,
+            status: "PLACED",
+            itemsSubtotal: snap.items_subtotal,
+            packagingFee: snap.packaging_fee,
+            deliveryFee: snap.delivery_fee,
+            taxes: snap.taxes,
+            grandTotal: snap.grand_total,
+            etaMinutes: etaMins,
+            deliveryAddress,
+            placedAt: now,
+          })
+          .returning();
+        orderRow = inserted;
+        break;
+      } catch (err) {
+        if (attempt === 4) throw err;
+      }
+    }
+
+    if (!orderRow) {
+      throw new Error("Failed to insert order row.");
+    }
+
+    const itemsToInsert = snap.items.map((item) => ({
+      orderId: orderRow!.id,
+      dishId: item.dish_id,
+      dishName: item.name,
+      unitPrice: item.unit_price,
+      quantity: item.quantity,
+      lineTotal: item.line_total,
+      specialInstructions: item.special_instructions,
+      addedBy: itemAddedByMap.get(item.dish_id) ?? user.name,
+    }));
+
+    await tx.insert(orderItems).values(itemsToInsert);
+
+    if (conf.groupSessionId) {
+      await tx
+        .update(groupSessions)
+        .set({ status: "ORDERED", orderId: orderRow.id })
+        .where(eq(groupSessions.id, conf.groupSessionId));
+    } else {
+      await tx.delete(carts).where(eq(carts.userId, user.id));
+    }
+
+    const sim = computeSimulatedOrderState(
+      {
+        status: orderRow.status,
+        placedAt: orderRow.placedAt,
+        etaMinutes: orderRow.etaMinutes,
+        acceptedAt: orderRow.acceptedAt,
+        preparingAt: orderRow.preparingAt,
+        outForDeliveryAt: orderRow.outForDeliveryAt,
+        deliveredAt: orderRow.deliveredAt,
+        cancelledAt: orderRow.cancelledAt,
+      },
+      now,
+    );
+
+    return {
+      ok: true,
+      data: {
+        order_id: orderRow.id,
+        order_code: orderRow.orderCode,
+        status: sim.status,
+        restaurant_id: rest.id,
+        restaurant_name: rest.name,
+        confirmation_id: conf.id,
+        items_subtotal: orderRow.itemsSubtotal,
+        packaging_fee: orderRow.packagingFee,
+        delivery_fee: orderRow.deliveryFee,
+        taxes: orderRow.taxes,
+        grand_total: orderRow.grandTotal,
+        eta_mins: orderRow.etaMinutes,
+        eta_remaining_mins: sim.etaRemainingMins,
+        cancellable: sim.cancellable,
+        delivery_address: orderRow.deliveryAddress,
+        placed_at: orderRow.placedAt.toISOString(),
+        cancel_reason: orderRow.cancelReason,
+        timeline: sim.timeline,
+        items: itemsToInsert.map((i) => ({
+          dish_id: i.dishId,
+          name: i.dishName,
+          unit_price: i.unitPrice,
+          quantity: i.quantity,
+          line_total: i.lineTotal,
+          special_instructions: i.specialInstructions,
+          added_by: i.addedBy,
+        })),
+      },
+      applied_guardrails: buildAppliedGuardrails(user, user.diet),
+    };
+  });
+}
+
+function isUuid(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+
+async function advanceAndHydrateOrder(orderRow: OrderRow, restaurantName: string): Promise<OrderDetailData> {
+  const db = getDb();
+  const sim = computeSimulatedOrderState({
+    status: orderRow.status,
+    placedAt: orderRow.placedAt,
+    etaMinutes: orderRow.etaMinutes,
+    acceptedAt: orderRow.acceptedAt,
+    preparingAt: orderRow.preparingAt,
+    outForDeliveryAt: orderRow.outForDeliveryAt,
+    deliveredAt: orderRow.deliveredAt,
+    cancelledAt: orderRow.cancelledAt,
+  });
+
+  if (sim.changed) {
+    await db
+      .update(orders)
+      .set({
+        status: sim.status,
+        acceptedAt: sim.timestamps.acceptedAt,
+        preparingAt: sim.timestamps.preparingAt,
+        outForDeliveryAt: sim.timestamps.outForDeliveryAt,
+        deliveredAt: sim.timestamps.deliveredAt,
+      })
+      .where(eq(orders.id, orderRow.id));
+  }
+
+  const items = await db
+    .select()
+    .from(orderItems)
+    .where(eq(orderItems.orderId, orderRow.id));
+
+  return {
+    order_id: orderRow.id,
+    order_code: orderRow.orderCode,
+    status: sim.status,
+    restaurant_id: orderRow.restaurantId,
+    restaurant_name: restaurantName,
+    confirmation_id: orderRow.confirmationId,
+    items_subtotal: orderRow.itemsSubtotal,
+    packaging_fee: orderRow.packagingFee,
+    delivery_fee: orderRow.deliveryFee,
+    taxes: orderRow.taxes,
+    grand_total: orderRow.grandTotal,
+    eta_mins: orderRow.etaMinutes,
+    eta_remaining_mins: sim.etaRemainingMins,
+    cancellable: sim.cancellable,
+    delivery_address: orderRow.deliveryAddress,
+    placed_at: orderRow.placedAt.toISOString(),
+    cancel_reason: orderRow.cancelReason,
+    timeline: sim.timeline,
+    items: items.map((i) => ({
+      dish_id: i.dishId,
+      name: i.dishName,
+      unit_price: i.unitPrice,
+      quantity: i.quantity,
+      line_total: i.lineTotal,
+      special_instructions: i.specialInstructions,
+      added_by: i.addedBy,
+    })),
+  };
+}
+
+export async function trackOrder(
+  user: SafeUser,
+  orderId?: string,
+): Promise<ServiceResult<OrderDetailData>> {
+  const db = getDb();
+
+  let row: { order: OrderRow; restaurantName: string } | undefined;
+
+  if (orderId?.trim()) {
+    const trimmed = orderId.trim();
+    const idFilter = isUuid(trimmed)
+      ? or(eq(orders.id, trimmed), eq(orders.orderCode, trimmed.toUpperCase()))
+      : eq(orders.orderCode, trimmed.toUpperCase());
+
+    const [found] = await db
+      .select({ order: orders, restaurantName: restaurants.name })
+      .from(orders)
+      .innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
+      .where(and(eq(orders.userId, user.id), idFilter))
+      .limit(1);
+    row = found;
+  } else {
+    const [latest] = await db
+      .select({ order: orders, restaurantName: restaurants.name })
+      .from(orders)
+      .innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
+      .where(eq(orders.userId, user.id))
+      .orderBy(desc(orders.placedAt))
+      .limit(1);
+    row = latest;
+  }
+
+  if (!row) {
+    return {
+      ok: false,
+      status: 404,
+      code: "NOT_FOUND",
+      message: orderId
+        ? `Order '${orderId}' was not found for your account.`
+        : "No orders found for your account yet.",
+      hint: "Verify the order_id/order_code belongs to you or place an order first.",
+    };
+  }
+
+  const data = await advanceAndHydrateOrder(row.order, row.restaurantName);
+  return { ok: true, data };
+}
+
+export async function listOrders(user: SafeUser): Promise<ServiceResult<OrderDetailData[]>> {
+  const db = getDb();
+  const rows = await db
+    .select({ order: orders, restaurantName: restaurants.name })
+    .from(orders)
+    .innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
+    .where(eq(orders.userId, user.id))
+    .orderBy(desc(orders.placedAt))
+    .limit(20);
+
+  const hydrated = await Promise.all(
+    rows.map((r) => advanceAndHydrateOrder(r.order, r.restaurantName)),
+  );
+  return { ok: true, data: hydrated };
+}
+
+export async function cancelOrder(
+  user: SafeUser,
+  orderId: string,
+  reason?: string,
+): Promise<ServiceResult<OrderDetailData>> {
+  const db = getDb();
+  const trimmed = orderId.trim();
+  const idFilter = isUuid(trimmed)
+    ? or(eq(orders.id, trimmed), eq(orders.orderCode, trimmed.toUpperCase()))
+    : eq(orders.orderCode, trimmed.toUpperCase());
+
+  const [found] = await db
+    .select({ order: orders, restaurantName: restaurants.name })
+    .from(orders)
+    .innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
+    .where(and(eq(orders.userId, user.id), idFilter))
+    .limit(1);
+
+  if (!found) {
+    return {
+      ok: false,
+      status: 404,
+      code: "NOT_FOUND",
+      message: `Order '${orderId}' was not found for your account.`,
+      hint: "Provide a valid order_id or order_code (e.g. TWG-4829) belonging to your account.",
+    };
+  }
+
+  const sim = computeSimulatedOrderState({
+    status: found.order.status,
+    placedAt: found.order.placedAt,
+    etaMinutes: found.order.etaMinutes,
+    acceptedAt: found.order.acceptedAt,
+    preparingAt: found.order.preparingAt,
+    outForDeliveryAt: found.order.outForDeliveryAt,
+    deliveredAt: found.order.deliveredAt,
+    cancelledAt: found.order.cancelledAt,
+  });
+
+  if (sim.status === "CANCELLED") {
+    return {
+      ok: false,
+      status: 409,
+      code: "ALREADY_CANCELLED",
+      message: `Order ${found.order.orderCode} is already cancelled.`,
+      hint: "Use track_order to view its final status.",
+    };
+  }
+
+  if (!isOrderCancellable(sim.status)) {
+    return {
+      ok: false,
+      status: 409,
+      code: "CANCELLATION_WINDOW_CLOSED",
+      message: `Cannot cancel ${found.order.orderCode} because it is already ${sim.status}.`,
+      hint: "Orders can only be cancelled during PLACED or ACCEPTED stages.",
+    };
+  }
+
+  const now = new Date();
+  const [updated] = await db
+    .update(orders)
+    .set({
+      status: "CANCELLED",
+      cancelledAt: now,
+      cancelReason: reason?.trim() || "Cancelled by user",
+      acceptedAt: sim.timestamps.acceptedAt,
+    })
+    .where(eq(orders.id, found.order.id))
+    .returning();
+
+  const data = await advanceAndHydrateOrder(updated!, found.restaurantName);
+  return { ok: true, data };
+}
+
+export interface PreferenceSummary {
+  total_orders: number;
+  favorite_restaurants: Array<{ restaurant_id: string; name: string; count: number }>;
+  favorite_dishes: Array<{ dish_id: string; name: string; restaurant_id: string; count: number }>;
+  last_order: {
+    order_code: string;
+    restaurant_id: string;
+    restaurant_name: string;
+    items: Array<{ dish_id: string; name: string; quantity: number }>;
+    grand_total: number;
+  } | null;
+}
+
+export async function getUserPreferenceSummary(user: SafeUser): Promise<PreferenceSummary> {
+  const db = getDb();
+  const recentOrders = await db
+    .select({ order: orders, restaurantName: restaurants.name })
+    .from(orders)
+    .innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
+    .where(and(eq(orders.userId, user.id), sql`${orders.status} <> 'CANCELLED'`))
+    .orderBy(desc(orders.placedAt))
+    .limit(10);
+
+  if (recentOrders.length === 0) {
+    return {
+      total_orders: 0,
+      favorite_restaurants: [],
+      favorite_dishes: [],
+      last_order: null,
+    };
+  }
+
+  const orderIds = recentOrders.map((r) => r.order.id);
+  const allItems = await db
+    .select()
+    .from(orderItems)
+    .where(inArray(orderItems.orderId, orderIds));
+
+  const restCounts = new Map<string, { restaurant_id: string; name: string; count: number }>();
+  for (const r of recentOrders) {
+    const existing = restCounts.get(r.order.restaurantId);
+    restCounts.set(r.order.restaurantId, {
+      restaurant_id: r.order.restaurantId,
+      name: r.restaurantName,
+      count: (existing?.count ?? 0) + 1,
+    });
+  }
+
+  const orderRestMap = new Map(recentOrders.map((r) => [r.order.id, r.order.restaurantId]));
+  const dishCounts = new Map<
+    string,
+    { dish_id: string; name: string; restaurant_id: string; count: number }
+  >();
+  for (const item of allItems) {
+    const existing = dishCounts.get(item.dishId);
+    dishCounts.set(item.dishId, {
+      dish_id: item.dishId,
+      name: item.dishName,
+      restaurant_id: orderRestMap.get(item.orderId) ?? "",
+      count: (existing?.count ?? 0) + item.quantity,
+    });
+  }
+
+  const last = recentOrders[0]!;
+  const lastItems = allItems
+    .filter((i) => i.orderId === last.order.id)
+    .map((i) => ({ dish_id: i.dishId, name: i.dishName, quantity: i.quantity }));
+
+  return {
+    total_orders: recentOrders.length,
+    favorite_restaurants: Array.from(restCounts.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 3),
+    favorite_dishes: Array.from(dishCounts.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5),
+    last_order: {
+      order_code: last.order.orderCode,
+      restaurant_id: last.order.restaurantId,
+      restaurant_name: last.restaurantName,
+      items: lastItems,
+      grand_total: last.order.grandTotal,
+    },
+  };
+}
+
+export interface ContextualSuggestionItem {
+  dish_id: string;
+  dish_name: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  cuisine: string;
+  price: number;
+  veg_type: string;
+  jain_friendly: boolean;
+  spice_level: number;
+  rating: number;
+  eta_mins: number;
+  rationale: string;
+  prompt: string;
+}
+
+export async function getContextualSuggestions(
+  user: SafeUser,
+  override: WeatherOverride = "live",
+): Promise<
+  ServiceResult<{
+    weather: WeatherContext;
+    suggestions: ContextualSuggestionItem[];
+  }>
+> {
+  const db = getDb();
+  const weather = await getCityWeather(user.city, override);
+
+  const rows = await db
+    .select({ dish: dishes, restaurant: restaurants })
+    .from(dishes)
+    .innerJoin(restaurants, eq(dishes.restaurantId, restaurants.id))
+    .where(
+      and(
+        eq(restaurants.city, user.city),
+        eq(restaurants.isOpen, true),
+        eq(dishes.isAvailable, true),
+      ),
+    )
+    .orderBy(desc(dishes.rating));
+
+  const scored: Array<{ score: number; item: ContextualSuggestionItem }> = [];
+  const cuisineSet = new Set(weather.boost_cuisines.map((c) => c.toLowerCase()));
+
+  for (const { dish, restaurant } of rows) {
+    if (!checkDishSafety(dish, user).ok) continue;
+    if (user.default_budget > 0 && dish.price > user.default_budget) continue;
+
+    let score = dish.rating * 10 + restaurant.rating * 5;
+    const reasons: string[] = [];
+
+    if (cuisineSet.has(restaurant.cuisine.toLowerCase())) {
+      score += 18;
+      reasons.push(`${restaurant.cuisine} suits ${weather.meal_window}`);
+    }
+
+    const nameLower = dish.name.toLowerCase();
+    const matchedKw = weather.boost_keywords.find((kw) => nameLower.includes(kw));
+    if (matchedKw) {
+      score += 25;
+      reasons.push(
+        weather.condition === "rain_storm"
+          ? `Warm comfort pick for ${weather.condition_label}`
+          : weather.condition === "heatwave"
+            ? `Cooling, light pick for ${weather.condition_label}`
+            : `Popular for ${weather.meal_window}`,
+      );
+    }
+
+    const eta = calculateDeliveryEtaMins(dish.prepMinutes, user, restaurant).eta_mins;
+    const rationale = reasons[0] ?? `Top-rated ${restaurant.cuisine} pick for ${weather.meal_window}`;
+
+    scored.push({
+      score,
+      item: {
+        dish_id: dish.id,
+        dish_name: dish.name,
+        restaurant_id: restaurant.id,
+        restaurant_name: restaurant.name,
+        cuisine: restaurant.cuisine,
+        price: dish.price,
+        veg_type: dish.vegType,
+        jain_friendly: dish.jainFriendly,
+        spice_level: dish.spiceLevel,
+        rating: dish.rating,
+        eta_mins: eta,
+        rationale,
+        prompt: `Order ${dish.name} from ${restaurant.name}`,
+      },
+    });
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+
+  // Deduplicate by base dish name so the 3 chips feel diverse
+  const picked: ContextualSuggestionItem[] = [];
+  const seenBase = new Set<string>();
+  for (const entry of scored) {
+    const base = entry.item.dish_name.split("(")[0]?.trim().toLowerCase() ?? entry.item.dish_name;
+    if (seenBase.has(base)) continue;
+    seenBase.add(base);
+    picked.push(entry.item);
+    if (picked.length >= 3) break;
+  }
+
+  return {
+    ok: true,
+    data: {
+      weather,
+      suggestions: picked,
+    },
+    applied_guardrails: buildAppliedGuardrails(user, user.diet),
+  };
+}
