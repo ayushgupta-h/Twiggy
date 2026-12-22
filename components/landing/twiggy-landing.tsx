@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import gsap from "gsap";
@@ -26,15 +26,28 @@ import {
 } from "lucide-react";
 import { AuthProfileModal, type ClientUser } from "@/components/auth-profile-modal";
 import { FloatingIngredients } from "@/components/landing/floating-ingredients";
-import { COMBO_OFFERS, FOOD_WORLDS } from "@/src/data/landing-worlds";
+import { COMBO_OFFERS, FOOD_WORLDS, type FoodWorld } from "@/src/data/landing-worlds";
 import { signOutFirebase } from "@/src/lib/firebase/client";
 
 const AUTOPLAY_MS = 6500;
+
+function worldGradient(world: FoodWorld): string {
+  return `radial-gradient(circle at 50% 42%, ${world.theme.glow}55 0%, ${world.theme.bg} 45%, ${world.theme.bgSecondary} 100%)`;
+}
+
+function computeDirection(fromIdx: number, toIdx: number, total: number): 1 | -1 {
+  if (fromIdx === total - 1 && toIdx === 0) return 1;
+  if (fromIdx === 0 && toIdx === total - 1) return -1;
+  return toIdx >= fromIdx ? 1 : -1;
+}
 
 export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null }) {
   const router = useRouter();
   const [user, setUser] = useState<ClientUser | null>(initialUser);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [displayedIndex, setDisplayedIndex] = useState(0);
+  const [bgIndex, setBgIndex] = useState(0);
+  const [wipeIndex, setWipeIndex] = useState<number | null>(null);
   const [autoplayPaused, setAutoplayPaused] = useState(false);
   const [userInteracted, setUserInteracted] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -44,16 +57,28 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
   const [progressKey, setProgressKey] = useState(0);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const heroBgRef = useRef<HTMLDivElement | null>(null);
+  const heroSectionRef = useRef<HTMLElement | null>(null);
   const wipeRef = useRef<HTMLDivElement | null>(null);
   const heroTextRef = useRef<HTMLDivElement | null>(null);
   const heroImageRef = useRef<HTMLDivElement | null>(null);
   const heroInfoRef = useRef<HTMLDivElement | null>(null);
-  const transitionTlRef = useRef<gsap.core.Timeline | null>(null);
+  const heroPriceRef = useRef<HTMLDivElement | null>(null);
+  const exitTlRef = useRef<gsap.core.Timeline | null>(null);
+  const enterTlRef = useRef<gsap.core.Timeline | null>(null);
+  const wipeTweenRef = useRef<gsap.core.Tween | null>(null);
+  const directionRef = useRef<1 | -1>(1);
+  const activeIndexRef = useRef(0);
   const touchStartXRef = useRef<number | null>(null);
   const hasMountedRef = useRef(false);
 
   const activeWorld = FOOD_WORLDS[activeIndex] ?? FOOD_WORLDS[0]!;
+  const displayedWorld = FOOD_WORLDS[displayedIndex] ?? FOOD_WORLDS[0]!;
+  const bgWorld = FOOD_WORLDS[bgIndex] ?? FOOD_WORLDS[0]!;
+  const wipeWorld = wipeIndex !== null ? FOOD_WORLDS[wipeIndex] ?? null : null;
+
+  useEffect(() => {
+    activeIndexRef.current = activeIndex;
+  }, [activeIndex]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -120,90 +145,252 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
     return () => ctx.revert();
   }, [reducedMotion]);
 
+  // Clean up any in-flight hero timelines on unmount
+  useEffect(() => {
+    return () => {
+      exitTlRef.current?.kill();
+      enterTlRef.current?.kill();
+      wipeTweenRef.current?.kill();
+    };
+  }, []);
+
+  // Phase 1: Immediate dock feedback + radial background bloom + exit animation, then swap displayedIndex
   const goToWorld = useCallback(
     (nextIndex: number, fromAuto = false) => {
       const total = FOOD_WORLDS.length;
       const normalized = ((nextIndex % total) + total) % total;
-      if (normalized === activeIndex) return;
+      const current = activeIndexRef.current;
+      if (normalized === current) return;
+
+      const dir = computeDirection(current, normalized, total);
+      directionRef.current = dir;
+      activeIndexRef.current = normalized;
+
       if (!fromAuto) setUserInteracted(true);
       setActiveIndex(normalized);
       setProgressKey((k) => k + 1);
+
+      exitTlRef.current?.kill();
+      enterTlRef.current?.kill();
+      wipeTweenRef.current?.kill();
+
+      if (reducedMotion) {
+        setDisplayedIndex(normalized);
+        setBgIndex(normalized);
+        setWipeIndex(null);
+        return;
+      }
+
+      // Kick off organic radial color bloom on the next paint
+      setWipeIndex(normalized);
+
+      const tl = gsap.timeline({
+        onComplete: () => {
+          setDisplayedIndex(normalized);
+        },
+      });
+      exitTlRef.current = tl;
+
+      const pieces = heroSectionRef.current?.querySelectorAll<HTMLElement>(
+        "[data-ingredient-piece]",
+      );
+      if (pieces && pieces.length > 0) {
+        pieces.forEach((el) => {
+          const ix = Number(el.dataset.ix ?? 50);
+          const iy = Number(el.dataset.iy ?? 50);
+          const dx = ix - 50;
+          const dy = iy - 50;
+          tl.to(
+            el,
+            {
+              x: dx * 2.2,
+              y: dy * 2.2,
+              scale: 0.3,
+              rotate: dir * 42,
+              opacity: 0,
+              duration: 0.24,
+              ease: "power2.in",
+            },
+            0,
+          );
+        });
+      }
+
+      if (heroImageRef.current) {
+        tl.to(
+          heroImageRef.current,
+          {
+            x: -130 * dir,
+            y: -28,
+            rotate: -14 * dir,
+            scale: 0.72,
+            opacity: 0,
+            duration: 0.26,
+            ease: "power2.in",
+          },
+          0,
+        );
+      }
+
+      if (heroTextRef.current) {
+        tl.to(
+          heroTextRef.current,
+          {
+            x: -50 * dir,
+            scale: 1.08,
+            opacity: 0,
+            duration: 0.22,
+            ease: "power2.in",
+          },
+          0,
+        );
+      }
+
+      if (heroInfoRef.current) {
+        tl.to(
+          heroInfoRef.current.children,
+          {
+            y: -14,
+            opacity: 0,
+            duration: 0.18,
+            stagger: 0.02,
+            ease: "power2.in",
+          },
+          0,
+        );
+      }
+
+      if (heroPriceRef.current) {
+        tl.to(
+          heroPriceRef.current.children,
+          {
+            y: -14,
+            opacity: 0,
+            duration: 0.18,
+            stagger: 0.02,
+            ease: "power2.in",
+          },
+          0,
+        );
+      }
     },
-    [activeIndex],
+    [reducedMotion],
   );
 
-  // Synchronized GSAP hero world transition
-  useEffect(() => {
+  // Synchronized radial color wipe whenever wipeIndex changes
+  useLayoutEffect(() => {
+    if (wipeIndex === null || !wipeRef.current || reducedMotion) return;
+    wipeTweenRef.current?.kill();
+    wipeTweenRef.current = gsap.fromTo(
+      wipeRef.current,
+      {
+        clipPath: "circle(0% at 50% 50%)",
+        opacity: 1,
+      },
+      {
+        clipPath: "circle(155% at 50% 50%)",
+        duration: 0.72,
+        ease: "power2.inOut",
+        onComplete: () => {
+          setBgIndex(wipeIndex);
+          setWipeIndex(null);
+        },
+      },
+    );
+  }, [wipeIndex, reducedMotion]);
+
+  // Phase 2: Synchronized spring ENTER before paint when displayedIndex swaps
+  useLayoutEffect(() => {
     if (!hasMountedRef.current) {
       hasMountedRef.current = true;
       return;
     }
     if (reducedMotion) return;
 
-    transitionTlRef.current?.kill();
-    const tl = gsap.timeline({ defaults: { ease: "power3.out" } });
-    transitionTlRef.current = tl;
+    const dir = directionRef.current;
+    enterTlRef.current?.kill();
 
-    if (wipeRef.current) {
-      tl.fromTo(
-        wipeRef.current,
-        {
-          clipPath: "circle(0% at 50% 50%)",
-          opacity: 0.95,
-          backgroundColor: activeWorld.theme.bg,
-        },
-        {
-          clipPath: "circle(150% at 50% 50%)",
-          opacity: 0,
-          duration: 0.85,
-          ease: "power2.inOut",
-        },
-        0,
-      );
-    }
+    const tl = gsap.timeline();
+    enterTlRef.current = tl;
 
     if (heroTextRef.current) {
       tl.fromTo(
         heroTextRef.current,
-        { scale: 1.12, y: 24, opacity: 0 },
-        { scale: 1, y: 0, opacity: 1, duration: 0.65, ease: "power3.out" },
-        0.04,
+        { x: 60 * dir, scale: 1.16, opacity: 0 },
+        { x: 0, scale: 1, opacity: 1, duration: 0.64, ease: "power3.out" },
+        0,
       );
     }
 
     if (heroImageRef.current) {
       tl.fromTo(
         heroImageRef.current,
-        { scale: 0.82, rotate: -7, y: 34, opacity: 0 },
-        { scale: 1, rotate: 0, y: 0, opacity: 1, duration: 0.78, ease: "back.out(1.25)" },
-        0.06,
+        { x: 155 * dir, y: -48, rotate: 16 * dir, scale: 0.65, opacity: 0 },
+        { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1, duration: 0.74, ease: "back.out(1.28)" },
+        0.02,
       );
+    }
+
+    const pieces = heroSectionRef.current?.querySelectorAll<HTMLElement>(
+      "[data-ingredient-piece]",
+    );
+    if (pieces && pieces.length > 0) {
+      pieces.forEach((el, idx) => {
+        const ix = Number(el.dataset.ix ?? 50);
+        const iy = Number(el.dataset.iy ?? 50);
+        const dx = ix - 50;
+        const dy = iy - 50;
+        tl.fromTo(
+          el,
+          {
+            x: dx * 2.8,
+            y: dy * 2.8,
+            scale: 0.25,
+            rotate: -dir * 52,
+            opacity: 0,
+          },
+          {
+            x: 0,
+            y: 0,
+            scale: 1,
+            rotate: 0,
+            opacity: 1,
+            duration: 0.68,
+            ease: "back.out(1.35)",
+          },
+          0.04 + idx * 0.025,
+        );
+      });
     }
 
     if (heroInfoRef.current) {
       tl.fromTo(
         heroInfoRef.current.children,
-        { y: 20, opacity: 0 },
-        { y: 0, opacity: 1, duration: 0.5, stagger: 0.055 },
-        0.1,
+        { y: 24, opacity: 0 },
+        { y: 0, opacity: 1, duration: 0.5, stagger: 0.055, ease: "power3.out" },
+        0.06,
       );
     }
 
-    return () => {
-      tl.kill();
-    };
-  }, [activeIndex, activeWorld.theme.bg, reducedMotion]);
+    if (heroPriceRef.current) {
+      tl.fromTo(
+        heroPriceRef.current.children,
+        { y: 22, scale: 0.94, opacity: 0 },
+        { y: 0, scale: 1, opacity: 1, duration: 0.48, stagger: 0.06, ease: "back.out(1.2)" },
+        0.1,
+      );
+    }
+  }, [displayedIndex, reducedMotion]);
 
-  // Autoplay (pauses on interaction, modal open, tab hidden, or reduced motion)
+  // Autoplay runs full two-phase Exit -> Enter choreography
   useEffect(() => {
     if (reducedMotion || autoplayPaused || userInteracted || authModalOpen) return;
     const id = window.setInterval(() => {
       if (document.hidden) return;
-      setActiveIndex((prev) => (prev + 1) % FOOD_WORLDS.length);
-      setProgressKey((k) => k + 1);
+      goToWorld(activeIndexRef.current + 1, true);
     }, AUTOPLAY_MS);
     return () => window.clearInterval(id);
-  }, [reducedMotion, autoplayPaused, userInteracted, authModalOpen]);
+  }, [reducedMotion, autoplayPaused, userInteracted, authModalOpen, goToWorld]);
 
   // Keyboard navigation
   useEffect(() => {
@@ -211,12 +398,12 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
       if (authModalOpen) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
-      if (e.key === "ArrowRight") goToWorld(activeIndex + 1);
-      if (e.key === "ArrowLeft") goToWorld(activeIndex - 1);
+      if (e.key === "ArrowRight") goToWorld(activeIndexRef.current + 1);
+      if (e.key === "ArrowLeft") goToWorld(activeIndexRef.current - 1);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeIndex, authModalOpen, goToWorld]);
+  }, [authModalOpen, goToWorld]);
 
   const handleOpenAuth = (prompt?: string) => {
     setPendingPrompt(prompt ?? null);
@@ -266,7 +453,7 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
             className="flex cursor-pointer items-center gap-2.5 text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 rounded-full"
           >
             <span
-              className="flex h-8 w-8 items-center justify-center rounded-full shadow-md transition-colors duration-300"
+              className="flex h-8 w-8 items-center justify-center rounded-full shadow-md transition-colors duration-500"
               style={{
                 backgroundColor: activeWorld.theme.accent,
                 color: activeWorld.theme.accentText,
@@ -303,7 +490,7 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
                 </span>
                 <Link
                   href="/app"
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition-transform duration-150 hover:scale-[1.03]"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition-all duration-300 hover:scale-[1.03]"
                   style={{
                     backgroundColor: activeWorld.theme.accent,
                     color: activeWorld.theme.accentText,
@@ -334,7 +521,7 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
                 <button
                   type="button"
                   onClick={() => handleOpenAuth(activeWorld.geniePrompt)}
-                  className="hidden sm:inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition-all duration-200 hover:brightness-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                  className="hidden sm:inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition-all duration-300 hover:brightness-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
                   style={{
                     backgroundColor: activeWorld.theme.accent,
                     color: activeWorld.theme.accentText,
@@ -352,6 +539,7 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
       {/* SECTION 1: Full-Viewport Cinematic Food World Hero */}
       <section
         id="cravings"
+        ref={heroSectionRef}
         onMouseMove={handleHeroMouseMove}
         onTouchStart={(e) => {
           touchStartXRef.current = e.touches[0]?.clientX ?? null;
@@ -362,31 +550,33 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
           if (start !== null && end !== null) {
             const delta = end - start;
             if (Math.abs(delta) > 48) {
-              goToWorld(delta < 0 ? activeIndex + 1 : activeIndex - 1);
+              goToWorld(delta < 0 ? activeIndexRef.current + 1 : activeIndexRef.current - 1);
             }
           }
           touchStartXRef.current = null;
         }}
-        className="relative flex min-h-screen flex-col justify-between overflow-hidden pt-24 pb-8 transition-colors duration-700"
-        style={{
-          background: `radial-gradient(circle at 50% 42%, ${activeWorld.theme.glow}55 0%, ${activeWorld.theme.bg} 45%, ${activeWorld.theme.bgSecondary} 100%)`,
-        }}
+        className="relative flex min-h-screen flex-col justify-between overflow-hidden pt-24 pb-8"
+        style={{ background: worldGradient(bgWorld) }}
       >
-        {/* Background gradient & organic radial wipe overlay */}
+        {/* Organic Radial Color Bloom Wipe Layer */}
+        {wipeWorld && (
+          <div
+            ref={wipeRef}
+            className="pointer-events-none absolute inset-0 z-0 will-change-[clip-path]"
+            style={{ background: worldGradient(wipeWorld) }}
+            aria-hidden="true"
+          />
+        )}
+
+        {/* Ambient Vignette */}
         <div
-          ref={heroBgRef}
-          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-black/55"
-          aria-hidden="true"
-        />
-        <div
-          ref={wipeRef}
-          className="pointer-events-none absolute inset-0 z-10 opacity-0"
+          className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-b from-black/25 via-transparent to-black/55"
           aria-hidden="true"
         />
 
         {/* Background layer floating ingredients */}
         <FloatingIngredients
-          ingredients={activeWorld.ingredients}
+          ingredients={displayedWorld.ingredients}
           layerFilter="bg"
           parallax={parallax}
         />
@@ -394,100 +584,111 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
         {/* Massive Oversized Condensed Background Typography */}
         <div
           ref={heroTextRef}
-          className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center overflow-hidden select-none"
+          className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center overflow-hidden select-none will-change-transform"
           aria-hidden="true"
         >
           <span
             className="font-display whitespace-nowrap text-[24vw] sm:text-[21vw] lg:text-[19vw] leading-none tracking-tight uppercase text-white/14"
             style={{ transform: `translate3d(${parallax.x * -14}px, ${parallax.y * -10}px, 0)` }}
           >
-            {activeWorld.bgText}
+            {displayedWorld.bgText}
           </span>
         </div>
 
         {/* Foreground layer floating ingredients */}
         <FloatingIngredients
-          ingredients={activeWorld.ingredients}
+          ingredients={displayedWorld.ingredients}
           layerFilter="fg"
           parallax={parallax}
         />
 
-        {/* Hero Main Stage */}
-        <div className="relative z-30 mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 items-center gap-8 px-5 sm:px-8 lg:grid-cols-[1fr_1.05fr]">
-          {/* Left: Editorial Copy & CTA */}
+        {/* Hero Main Stage (Video 3-Zone Composition: Left Copy · Center Dish · Right Price & CTA) */}
+        <div className="relative z-30 mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 items-center gap-8 px-5 sm:px-8 lg:grid-cols-[1fr_1.15fr_0.75fr]">
+          {/* Left: Editorial Copy */}
           <div ref={heroInfoRef} className="order-2 lg:order-1 space-y-4 text-center lg:text-left">
             <div className="inline-flex flex-wrap items-center justify-center lg:justify-start gap-2">
               <span
                 className="inline-flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1 text-[11px] font-semibold text-white backdrop-blur-md"
-                style={{ backgroundColor: activeWorld.theme.badgeBg }}
+                style={{ backgroundColor: displayedWorld.theme.badgeBg }}
               >
                 <MapPin className="h-3 w-3" aria-hidden="true" />
-                {activeWorld.city}
+                {displayedWorld.city}
               </span>
               <span className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/30 px-3 py-1 text-[11px] font-semibold text-white/95">
                 <ShieldCheck className="h-3 w-3 text-emerald-300" aria-hidden="true" />
-                {activeWorld.dietBadge}
+                {displayedWorld.dietBadge}
               </span>
               <span className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/30 px-3 py-1 text-[11px] font-semibold text-white/95">
                 <Clock className="h-3 w-3" aria-hidden="true" />
-                {activeWorld.etaMins} min ETA
+                {displayedWorld.etaMins} min ETA
               </span>
             </div>
 
             <div className="space-y-1.5">
               <p className="text-xs font-bold uppercase tracking-[0.22em] text-white/80">
-                {activeWorld.subtitle}
+                {displayedWorld.subtitle}
               </p>
               <h1 className="font-display text-4xl sm:text-5xl xl:text-6xl leading-[0.96] tracking-wide uppercase text-white drop-shadow-md">
-                {activeWorld.name}
+                {displayedWorld.name}
               </h1>
             </div>
 
-            <p className="mx-auto lg:mx-0 max-w-md text-sm leading-relaxed text-white/90">
-              {activeWorld.description}
+            <p className="mx-auto lg:mx-0 max-w-sm text-sm leading-relaxed text-white/90">
+              {displayedWorld.description}
             </p>
-
-            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-4 pt-1">
-              <span className="font-display text-4xl tracking-wide text-white">
-                ₹{activeWorld.price}
-              </span>
-              <button
-                type="button"
-                onClick={() => handleOpenAuth(activeWorld.geniePrompt)}
-                className="inline-flex cursor-pointer items-center gap-2 rounded-full px-6 py-3 text-sm font-extrabold shadow-xl transition-transform duration-150 hover:scale-[1.03] active:scale-[0.99] focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                style={{
-                  backgroundColor: activeWorld.theme.accent,
-                  color: activeWorld.theme.accentText,
-                }}
-              >
-                {user ? "Order With Genie" : "Sign In & Order"}
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
           </div>
 
           {/* Center: Sculptural Floating Hero Food Visual */}
           <div className="order-1 lg:order-2 flex items-center justify-center">
             <div
-              ref={heroImageRef}
-              className="relative flex items-center justify-center"
+              className="relative flex items-center justify-center transition-transform duration-300 ease-out"
               style={{
                 transform: `translate3d(${parallax.x * 16}px, ${parallax.y * 12}px, 0)`,
               }}
             >
               <div
-                className="pointer-events-none absolute h-[78%] w-[78%] rounded-full blur-3xl opacity-55"
-                style={{ backgroundColor: activeWorld.theme.glow }}
-                aria-hidden="true"
-              />
-              <div className="relative h-64 w-64 sm:h-80 sm:w-80 xl:h-[29rem] xl:w-[29rem] rounded-full overflow-hidden shadow-[0_35px_90px_rgba(0,0,0,0.6)] ring-2 ring-white/20">
-                <img
-                  src={activeWorld.image}
-                  alt={activeWorld.alt}
-                  className="h-full w-full object-cover scale-[1.03]"
+                ref={heroImageRef}
+                className="relative flex items-center justify-center will-change-transform"
+              >
+                <div
+                  className="pointer-events-none absolute h-[78%] w-[78%] rounded-full blur-3xl opacity-55"
+                  style={{ backgroundColor: displayedWorld.theme.glow }}
+                  aria-hidden="true"
                 />
+                <div className="relative h-64 w-64 sm:h-80 sm:w-80 xl:h-[28rem] xl:w-[28rem] rounded-full overflow-hidden shadow-[0_35px_90px_rgba(0,0,0,0.6)] ring-2 ring-white/20">
+                  <img
+                    src={displayedWorld.image}
+                    alt={displayedWorld.alt}
+                    className="h-full w-full object-cover scale-[1.03]"
+                  />
+                </div>
               </div>
             </div>
+          </div>
+
+          {/* Right: Video-Style Price & Primary Action Column */}
+          <div
+            ref={heroPriceRef}
+            className="order-3 flex flex-col items-center lg:items-end text-center lg:text-right gap-3"
+          >
+            <span className="text-[11px] font-bold uppercase tracking-[0.24em] text-white/75">
+              Instant Genie Order
+            </span>
+            <span className="font-display text-5xl xl:text-7xl leading-none tracking-wide text-white drop-shadow-md">
+              ₹{displayedWorld.price}
+            </span>
+            <button
+              type="button"
+              onClick={() => handleOpenAuth(displayedWorld.geniePrompt)}
+              className="mt-1 inline-flex cursor-pointer items-center gap-2 rounded-full px-7 py-3.5 text-sm font-extrabold shadow-xl transition-transform duration-200 hover:scale-[1.04] active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              style={{
+                backgroundColor: displayedWorld.theme.accent,
+                color: displayedWorld.theme.accentText,
+              }}
+            >
+              {user ? "Order With Genie" : "Sign In & Order"}
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </button>
           </div>
         </div>
 
@@ -500,7 +701,7 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
                 type="button"
                 onClick={() => goToWorld(activeIndex - 1)}
                 aria-label="Previous dish"
-                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-black/35 text-white backdrop-blur-md transition hover:bg-white/20"
+                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-black/35 text-white backdrop-blur-md transition duration-200 hover:bg-white/20 active:scale-95"
               >
                 <ChevronLeft className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -508,7 +709,7 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
                 type="button"
                 onClick={() => goToWorld(activeIndex + 1)}
                 aria-label="Next dish"
-                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-black/35 text-white backdrop-blur-md transition hover:bg-white/20"
+                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-black/35 text-white backdrop-blur-md transition duration-200 hover:bg-white/20 active:scale-95"
               >
                 <ChevronRight className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -519,7 +720,7 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
                   setUserInteracted(false);
                 }}
                 aria-label={autoplayPaused ? "Resume slideshow" : "Pause slideshow"}
-                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-white/20 bg-black/35 text-white/90 backdrop-blur-md transition hover:bg-white/20"
+                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-white/20 bg-black/35 text-white/90 backdrop-blur-md transition duration-200 hover:bg-white/20 active:scale-95"
               >
                 {autoplayPaused ? (
                   <Play className="h-3.5 w-3.5" aria-hidden="true" />
@@ -527,14 +728,14 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
                   <Pause className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
               </button>
-              <span className="ml-1 font-mono text-xs font-semibold text-white/90">
+              <span className="ml-1 font-mono text-xs font-semibold text-white/90 tabular-nums">
                 {String(activeIndex + 1).padStart(2, "0")} /{" "}
                 {String(FOOD_WORLDS.length).padStart(2, "0")}
               </span>
             </div>
 
             {/* 5 Thumbnail Selector Dock */}
-            <div className="flex items-center gap-2 sm:gap-3 overflow-x-auto max-w-full py-1 px-1">
+            <div className="flex items-center gap-2 sm:gap-3 overflow-x-auto max-w-full py-2 px-1.5">
               {FOOD_WORLDS.map((world, idx) => {
                 const isActive = idx === activeIndex;
                 return (
@@ -543,16 +744,23 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
                     type="button"
                     onClick={() => goToWorld(idx)}
                     aria-pressed={isActive}
-                    className={`group flex shrink-0 cursor-pointer items-center gap-2 rounded-full border p-1 pr-3 transition-all duration-200 ${
+                    className={`group flex shrink-0 cursor-pointer items-center gap-2 rounded-full border p-1 pr-3 transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] active:scale-95 ${
                       isActive
-                        ? "-translate-y-1 bg-white text-neutral-950 shadow-xl border-white"
-                        : "border-white/20 bg-black/35 text-white/85 hover:bg-white/15"
+                        ? "-translate-y-1.5 scale-[1.06] bg-white text-neutral-950 border-white"
+                        : "border-white/20 bg-black/35 text-white/85 hover:bg-white/15 hover:-translate-y-0.5"
                     }`}
+                    style={
+                      isActive
+                        ? { boxShadow: `0 12px 28px -6px ${world.theme.glow}` }
+                        : undefined
+                    }
                   >
                     <img
                       src={world.image}
                       alt={world.shortName}
-                      className="h-8 w-8 rounded-full object-cover"
+                      className={`h-8 w-8 rounded-full object-cover transition-transform duration-300 ${
+                        isActive ? "scale-110" : "group-hover:scale-105"
+                      }`}
                     />
                     <span className="text-[11px] font-bold whitespace-nowrap">
                       {world.shortName}
@@ -567,7 +775,7 @@ export function TwiggyLanding({ initialUser }: { initialUser: ClientUser | null 
           <div className="mt-4 h-1 w-full overflow-hidden rounded-full bg-white/15">
             <div
               key={`${progressKey}-${autoplayPaused || userInteracted || reducedMotion}`}
-              className="h-full rounded-full transition-all duration-500"
+              className="h-full rounded-full transition-[width,background-color] duration-500 ease-out"
               style={{
                 width: `${((activeIndex + 1) / FOOD_WORLDS.length) * 100}%`,
                 backgroundColor: activeWorld.theme.accent,

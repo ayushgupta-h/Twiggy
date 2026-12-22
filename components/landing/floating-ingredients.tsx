@@ -114,7 +114,6 @@ export function FloatingIngredients({
         return (
           <div
             key={item.id}
-            data-ingredient-piece
             className={`absolute ${visibilityClass} ${blurClass} transition-transform duration-300 ease-out`}
             style={{
               left: `${item.x}%`,
@@ -123,10 +122,17 @@ export function FloatingIngredients({
             }}
           >
             <div
-              className={floatClass}
-              style={{ animationDuration: `${item.duration}s` }}
+              data-ingredient-piece
+              data-ix={item.x}
+              data-iy={item.y}
+              className="will-change-transform"
             >
-              <IngredientGlyph kind={item.kind} color={item.color} size={item.size} />
+              <div
+                className={floatClass}
+                style={{ animationDuration: `${item.duration}s` }}
+              >
+                <IngredientGlyph kind={item.kind} color={item.color} size={item.size} />
+              </div>
             </div>
           </div>
         );
