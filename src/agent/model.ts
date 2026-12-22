@@ -14,7 +14,7 @@ export interface ModelConfig {
 const DEFAULT_MODELS: Record<LlmProvider, string> = {
   gemini: "gemini-2.5-flash",
   groq: "llama-3.3-70b-versatile",
-  openrouter: "google/gemini-2.5-flash",
+  openrouter: "nvidia/nemotron-3.5-lightning:free",
 };
 
 /**
@@ -26,6 +26,8 @@ const COST_TABLE_USD_PER_1M: Record<string, { input: number; output: number }> =
   "gemini-2.5-pro": { input: 1.25, output: 10.0 },
   "llama-3.3-70b-versatile": { input: 0.59, output: 0.79 },
   "llama-3.1-8b-instant": { input: 0.05, output: 0.08 },
+  "nvidia/nemotron-3.5-lightning:free": { input: 0, output: 0 },
+  "scaledown/toolcall-fast:free": { input: 0, output: 0 },
 };
 
 const USD_TO_INR = 84;
@@ -34,8 +36,18 @@ export function getGenieModel(): ModelConfig {
   const envProvider = (process.env.LLM_PROVIDER ?? "").trim().toLowerCase();
   let provider: LlmProvider;
 
-  if (envProvider === "groq" || envProvider === "openrouter" || envProvider === "gemini") {
+  if (envProvider === "groq" || envProvider === "openrouter") {
     provider = envProvider;
+  } else if (envProvider === "gemini") {
+    if (process.env.GOOGLE_GENERATIVE_AI_API_KEY) {
+      provider = "gemini";
+    } else if (process.env.OPENROUTER_API_KEY) {
+      provider = "openrouter";
+    } else if (process.env.GROQ_API_KEY) {
+      provider = "groq";
+    } else {
+      provider = "gemini";
+    }
   } else if (process.env.GOOGLE_GENERATIVE_AI_API_KEY) {
     provider = "gemini";
   } else if (process.env.GROQ_API_KEY) {

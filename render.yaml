@@ -16,7 +16,9 @@ services:
           name: twiggy-db
           property: connectionString
       - key: LLM_PROVIDER
-        value: gemini
+        value: openrouter
+      - key: LLM_MODEL
+        value: nvidia/nemotron-3.5-lightning:free
       - key: NEXT_PUBLIC_FIREBASE_API_KEY
         sync: false
       - key: NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
@@ -29,7 +31,7 @@ services:
         sync: false
       - key: NEXT_PUBLIC_FIREBASE_APP_ID
         sync: false
-      - key: GOOGLE_GENERATIVE_AI_API_KEY
+      - key: OPENROUTER_API_KEY
         sync: false
 
 databases:
