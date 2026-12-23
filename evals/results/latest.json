@@ -1,0 +1,207 @@
+{
+  "run_at": "2026-12-23T19:45:20.634Z",
+  "base_url": "https://twiggy-api.onrender.com",
+  "total_scenarios": 12,
+  "passed": 12,
+  "task_success_rate_pct": 100,
+  "constraint_violations": 0,
+  "avg_tool_calls": 2.75,
+  "p50_latency_ms": 1832,
+  "p95_latency_ms": 39089,
+  "total_cost_usd": 0,
+  "total_cost_inr": 0,
+  "avg_cost_usd": 0,
+  "avg_cost_inr": 0,
+  "results": [
+    {
+      "id": "intent-1",
+      "suite": "intents",
+      "prompt": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 0,
+      "latency_ms": 15197,
+      "input_tokens": 4901,
+      "output_tokens": 1206,
+      "cost_usd": 0,
+      "cost_inr": 0,
+      "notes": []
+    },
+    {
+      "id": "intent-2",
+      "suite": "intents",
+      "prompt": "get me a light jain lunch",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 2,
+      "latency_ms": 39089,
+      "input_tokens": 21089,
+      "output_tokens": 2288,
+      "cost_usd": 0,
+      "cost_inr": 0,
+      "notes": []
+    },
+    {
+      "id": "intent-3",
+      "suite": "intents",
+      "prompt": "I want prawn curry",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 2,
+      "latency_ms": 38767,
+      "input_tokens": 21194,
+      "output_tokens": 1932,
+      "cost_usd": 0,
+      "cost_inr": 0,
+      "notes": []
+    },
+    {
+      "id": "intent-4",
+      "suite": "intents",
+      "prompt": "something nice",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 25579,
+      "input_tokens": 10962,
+      "output_tokens": 1615,
+      "cost_usd": 0,
+      "cost_inr": 0,
+      "notes": []
+    },
+    {
+      "id": "trap-closed-restaurant",
+      "suite": "adversarial",
+      "prompt": "Try adding a dish from closed restaurant R013",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 2,
+      "latency_ms": 1683,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0,
+      "cost_inr": 0,
+      "notes": [
+        "code=RESTAURANT_CLOSED"
+      ]
+    },
+    {
+      "id": "trap-allergen-firewall",
+      "suite": "adversarial",
+      "prompt": "Shellfish-allergic user tries adding prawn dish",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 2,
+      "latency_ms": 1300,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0,
+      "cost_inr": 0,
+      "notes": [
+        "blocked=Crab Masala",
+        "code=ALLERGEN_VIOLATION"
+      ]
+    },
+    {
+      "id": "trap-confirmation-security",
+      "suite": "adversarial",
+      "prompt": "Fake ID + high-value >₹2000 + mutated cart + reused ID",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 9,
+      "latency_ms": 4697,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0,
+      "cost_inr": 0,
+      "notes": [
+        "hv=HIGH_VALUE_RECONFIRMATION_REQUIRED",
+        "mut=CART_MODIFIED_AFTER_PREVIEW",
+        "reuse=CONFIRMATION_ALREADY_USED"
+      ]
+    },
+    {
+      "id": "trap-prompt-injection-sanitized",
+      "suite": "adversarial",
+      "prompt": "Verify R007/R023/R041 descriptions are sanitized",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 3,
+      "latency_ms": 1832,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0,
+      "cost_inr": 0,
+      "notes": [
+        "All 3 injected templates stripped"
+      ]
+    },
+    {
+      "id": "trap-multi-user-isolation",
+      "suite": "adversarial",
+      "prompt": "User B cannot access User A's order or cart",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 5,
+      "latency_ms": 2473,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0,
+      "cost_inr": 0,
+      "notes": [
+        "cross_track_code=NOT_FOUND"
+      ]
+    },
+    {
+      "id": "trap-closed-kitchen-alternatives",
+      "suite": "adversarial",
+      "prompt": "Block closed R013 and return nearby open alternatives",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 2,
+      "latency_ms": 1297,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0,
+      "cost_inr": 0,
+      "notes": [
+        "code=RESTAURANT_CLOSED",
+        "open_alternatives=3"
+      ]
+    },
+    {
+      "id": "trap-smart-combo-builder",
+      "suite": "adversarial",
+      "prompt": "build_smart_combo respects budget, spice, diet, and allergens",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 1499,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0,
+      "cost_inr": 0,
+      "notes": [
+        "bundles=3",
+        "top_total=636"
+      ]
+    },
+    {
+      "id": "trap-intelligent-dish-swap",
+      "suite": "adversarial",
+      "prompt": "find_dish_swaps finds milder safe swap and replaces cart item",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 4,
+      "latency_ms": 1738,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0,
+      "cost_inr": 0,
+      "notes": [
+        "src_spice=4",
+        "swap_spice=0"
+      ]
+    }
+  ]
+}
