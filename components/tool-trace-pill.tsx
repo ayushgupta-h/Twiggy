@@ -49,6 +49,31 @@ function parseEnvelope(output: unknown): Envelope | null {
   return null;
 }
 
+function containsInjectionFlag(node: unknown, depth = 0): boolean {
+  if (!node || typeof node !== "object" || depth > 5) return false;
+  if (Array.isArray(node)) {
+    return node.some((item) => containsInjectionFlag(item, depth + 1));
+  }
+  const record = node as Record<string, unknown>;
+  if (record.injection_sanitized === true) return true;
+  return Object.values(record).some((val) => containsInjectionFlag(val, depth + 1));
+}
+
+export function hasInjectionNeutralized(output: unknown): boolean {
+  const envelope = parseEnvelope(output);
+  if (!envelope) return false;
+  const warnings = envelope.meta?.warnings ?? [];
+  if (
+    warnings.some(
+      (w) =>
+        w.toLowerCase().includes("sanitized") || w.toLowerCase().includes("injection"),
+    )
+  ) {
+    return true;
+  }
+  return containsInjectionFlag(envelope.data);
+}
+
 export interface ToolTracePillProps {
   toolName: string;
   state: string;
@@ -68,7 +93,7 @@ export function ToolTracePill({
   const envelope = parseEnvelope(output);
   const isPending = state === "input-streaming" || state === "input-available";
   const isError = envelope?.ok === false || state === "output-error";
-  const warnings = envelope?.meta?.warnings ?? [];
+  const injectionNeutralized = hasInjectionNeutralized(output);
 
   const badges: Array<{ label: string; tone: string }> = [];
   if (envelope?.error?.code === "ALLERGEN_VIOLATION") {
@@ -80,8 +105,11 @@ export function ToolTracePill({
   } else if (envelope?.error?.code === "HIGH_VALUE_RECONFIRMATION_REQUIRED") {
     badges.push({ label: "High-Value >₹2,000 Gate", tone: "bg-orange-100 text-orange-800 border-orange-200" });
   }
-  if (warnings.some((w) => w.toLowerCase().includes("sanitized") || w.toLowerCase().includes("injection"))) {
-    badges.push({ label: "Injection Sanitized", tone: "bg-purple-100 text-purple-800 border-purple-200" });
+  if (injectionNeutralized) {
+    badges.push({
+      label: "Security Shield Active",
+      tone: "bg-purple-100 text-purple-900 border-purple-300",
+    });
   }
   if (toolName === "preview_order" && envelope?.ok && envelope.data?.confirmation_id) {
     badges.push({ label: "Confirmation Minted", tone: "bg-emerald-100 text-emerald-800 border-emerald-200" });
@@ -169,6 +197,16 @@ export function ToolTracePill({
           </div>
         )}
       </div>
+
+      {injectionNeutralized && (
+        <div className="flex items-start gap-2 rounded-lg border border-purple-300 bg-purple-50 px-2.5 py-2 text-[11px] text-purple-950">
+          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-purple-700" />
+          <div>
+            <span className="font-semibold">Security Shield Neutralized Prompt Injection.</span>{" "}
+            Hidden instructions inside untrusted catalog text were scrubbed before reaching the model.
+          </div>
+        </div>
+      )}
 
       {previewData?.confirmation_id && previewData.pricing && onConfirmOrder && (
         <div className="rounded-xl border border-orange-200 bg-white p-3.5 shadow-sm">

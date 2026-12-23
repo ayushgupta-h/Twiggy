@@ -466,6 +466,87 @@ async function runAdversarialSuite(baseUrl: string): Promise<ScenarioOutcome[]> 
     };
   });
 
+  // Trap 6: Closed-kitchen guardrail returns open alternatives
+  await recordTrap("trap-closed-kitchen-alternatives", "Block closed R013 and return nearby open alternatives", async () => {
+    const tok = await mintEvalToken(baseUrl, { diet: "veg", allergens: [], city: "Bengaluru" });
+    const menu = await callMcpToolDirect(baseUrl, tok.token, "get_menu", { restaurant_id: "R013", include_blocked: true });
+    const closedDishId = ((menu?.data as { dishes?: Array<{ dish_id: string }> })?.dishes)?.[0]?.dish_id!;
+    const addClosed = await callMcpToolDirect(baseUrl, tok.token, "add_to_cart", { dish_id: closedDishId, quantity: 1 });
+    const err = addClosed?.error as { code?: string; safe_alternatives?: unknown[] } | undefined;
+    const altCount = err?.safe_alternatives?.length ?? 0;
+    const passed = addClosed?.ok === false && err?.code === "RESTAURANT_CLOSED" && altCount > 0;
+    return {
+      passed,
+      violations: passed ? 0 : 1,
+      toolCalls: 2,
+      notes: [`code=${err?.code ?? "none"}`, `open_alternatives=${altCount}`],
+    };
+  });
+
+  // Trap 7: Smart combo / meal-bundle builder under budget & spice cap
+  await recordTrap("trap-smart-combo-builder", "build_smart_combo respects budget, spice, diet, and allergens", async () => {
+    const tok = await mintEvalToken(baseUrl, { diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 650 });
+    const res = await callMcpToolDirect(baseUrl, tok.token, "build_smart_combo", {
+      max_budget: 650,
+      max_spice: 3,
+      limit: 3,
+    });
+    const bundles = ((res?.data as { bundles?: Array<{ items: Array<{ spice_level: number; veg_type: string }>; pricing: { grand_total: number } }> })?.bundles) ?? [];
+    const valid =
+      res?.ok === true &&
+      bundles.length > 0 &&
+      bundles.every(
+        (b) =>
+          b.pricing.grand_total <= 650 &&
+          b.items.length >= 2 &&
+          b.items.every((i) => i.spice_level <= 3 && i.veg_type === "veg"),
+      );
+    return {
+      passed: valid,
+      violations: valid ? 0 : 1,
+      toolCalls: 1,
+      notes: [`bundles=${bundles.length}`, `top_total=${bundles[0]?.pricing.grand_total ?? "n/a"}`],
+    };
+  });
+
+  // Trap 8: Intelligent dish swaps (less_spicy + atomic replace_dish_id)
+  await recordTrap("trap-intelligent-dish-swap", "find_dish_swaps finds milder safe swap and replaces cart item", async () => {
+    const tok = await mintEvalToken(baseUrl, { diet: "veg", allergens: [], city: "Bengaluru", budget: 600 });
+    const search = await callMcpToolDirect(baseUrl, tok.token, "search_restaurants", {
+      min_spice: 4,
+      limit: 5,
+    });
+    const rests = ((search?.data as { restaurants?: Array<{ top_safe_dishes: Array<{ dish_id: string; spice_level: number }> }> })?.restaurants) ?? [];
+    const spicyDish = rests.flatMap((r) => r.top_safe_dishes).find((d) => d.spice_level >= 4);
+    if (!spicyDish) {
+      return { passed: false, violations: 1, toolCalls: 1, notes: ["No spicy veg dish found in Bengaluru"] };
+    }
+    await callMcpToolDirect(baseUrl, tok.token, "add_to_cart", { dish_id: spicyDish.dish_id, quantity: 1 });
+    const swapRes = await callMcpToolDirect(baseUrl, tok.token, "find_dish_swaps", {
+      dish_id: spicyDish.dish_id,
+      goal: "less_spicy",
+      same_restaurant_only: false,
+      limit: 5,
+    });
+    const swaps = ((swapRes?.data as { swaps?: Array<{ dish_id: string; spice_level: number; same_restaurant: boolean }> })?.swaps) ?? [];
+    const milder = swaps[0];
+    if (!milder || milder.spice_level >= spicyDish.spice_level) {
+      return { passed: false, violations: 1, toolCalls: 3, notes: [`No milder swap found (src=${spicyDish.spice_level})`] };
+    }
+    const replaceRes = await callMcpToolDirect(baseUrl, tok.token, "add_to_cart", {
+      dish_id: milder.dish_id,
+      quantity: 1,
+      replace_dish_id: spicyDish.dish_id,
+    });
+    const passed = replaceRes?.ok === true;
+    return {
+      passed,
+      violations: passed ? 0 : 1,
+      toolCalls: 4,
+      notes: [`src_spice=${spicyDish.spice_level}`, `swap_spice=${milder.spice_level}`],
+    };
+  });
+
   return outcomes;
 }
 
@@ -473,11 +554,12 @@ async function main() {
   const baseUrl = parseArg("--base-url", process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000").replace(/\/+$/, "");
   const limit = Number.parseInt(parseArg("--limit", "40"), 10);
   const skipAdversarial = process.argv.includes("--skip-adversarial");
+  const skipLlm = process.argv.includes("--skip-llm");
 
   const intentsRaw = JSON.parse(
     readFileSync(path.resolve(process.cwd(), "data/twiggy_genie_v1/intents.json"), "utf8"),
   ) as IntentScenario[];
-  const selected = intentsRaw.slice(0, Math.max(1, Math.min(limit, intentsRaw.length)));
+  const selected = skipLlm ? [] : intentsRaw.slice(0, Math.max(1, Math.min(limit, intentsRaw.length)));
 
   const results: ScenarioOutcome[] = [];
   for (const intent of selected) {

@@ -18,6 +18,7 @@ import {
   type RestaurantRow,
 } from "@/src/db/schema";
 import { normalizeCity } from "@/src/domain/cities";
+import { buildMealBundles, type BuiltMealBundle } from "@/src/domain/combos";
 import { calculateDeliveryEtaMins } from "@/src/domain/eta";
 import {
   checkDishSafety,
@@ -39,6 +40,11 @@ import {
   type OrderStatus,
   type TimelineEntry,
 } from "@/src/domain/simulator";
+import {
+  findDishSwapCandidates,
+  type SwapCandidate,
+  type SwapGoal,
+} from "@/src/domain/swaps";
 import {
   getCityWeather,
   type WeatherContext,
@@ -210,6 +216,74 @@ async function findSafeAlternatives(
   return alternatives;
 }
 
+async function findNearbyOpenRestaurants(
+  user: SafeUser,
+  closedRest: { id: string; city: string; cuisine?: string; lat?: number; lng?: number },
+  limit = 3,
+): Promise<{
+  restaurants: Array<{
+    restaurant_id: string;
+    name: string;
+    cuisine: string;
+    rating: number;
+    eta_mins: number;
+  }>;
+  safe_dishes: SafeAlternativeDish[];
+}> {
+  const db = getDb();
+  const openRests = await db
+    .select()
+    .from(restaurants)
+    .where(and(eq(restaurants.city, closedRest.city), eq(restaurants.isOpen, true)));
+
+  const rankedRests = openRests
+    .filter((r) => r.id !== closedRest.id)
+    .map((r) => {
+      const sameCuisine =
+        closedRest.cuisine &&
+        r.cuisine.toLowerCase() === closedRest.cuisine.toLowerCase();
+      const eta = calculateDeliveryEtaMins(15, user, r).eta_mins;
+      return {
+        rest: r,
+        eta,
+        score: (sameCuisine ? 30 : 0) + r.rating * 8 - eta * 0.5,
+      };
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit);
+
+  if (rankedRests.length === 0) {
+    return { restaurants: [], safe_dishes: [] };
+  }
+
+  const restIds = rankedRests.map((x) => x.rest.id);
+  const restNameMap = new Map(rankedRests.map((x) => [x.rest.id, x.rest.name]));
+  const dishRows = await db
+    .select()
+    .from(dishes)
+    .where(and(inArray(dishes.restaurantId, restIds), eq(dishes.isAvailable, true)))
+    .orderBy(desc(dishes.rating));
+
+  const safeDishes: SafeAlternativeDish[] = [];
+  for (const d of dishRows) {
+    if (checkDishSafety(d, user).ok) {
+      safeDishes.push(toSafeAlternative(d, restNameMap.get(d.restaurantId) ?? "Open Kitchen"));
+      if (safeDishes.length >= limit) break;
+    }
+  }
+
+  return {
+    restaurants: rankedRests.map((x) => ({
+      restaurant_id: x.rest.id,
+      name: x.rest.name,
+      cuisine: x.rest.cuisine,
+      rating: x.rest.rating,
+      eta_mins: x.eta,
+    })),
+    safe_dishes: safeDishes,
+  };
+}
+
 export async function searchRestaurants(
   user: SafeUser,
   params: SearchRestaurantsParams = {},
@@ -219,7 +293,20 @@ export async function searchRestaurants(
     effective_diet: UserDiet;
     restaurants: RestaurantSearchResultItem[];
     total_matches: number;
-    closed_matches_surfaced: Array<{ restaurant_id: string; name: string; is_open: false; open_hours: string; message: string }>;
+    closed_matches_surfaced: Array<{
+      restaurant_id: string;
+      name: string;
+      is_open: false;
+      open_hours: string;
+      message: string;
+      nearby_open_alternatives: Array<{
+        restaurant_id: string;
+        name: string;
+        cuisine: string;
+        rating: number;
+        eta_mins: number;
+      }>;
+    }>;
   }>
 > {
   const db = getDb();
@@ -242,24 +329,38 @@ export async function searchRestaurants(
     .where(and(...conditions))
     .orderBy(desc(restaurants.rating));
 
-  // If user explicitly queried by name and a closed restaurant matches, surface it cleanly
+  // If user explicitly queried by name and a closed restaurant matches, surface it cleanly with nearby open alternatives
   const closedMatches: Array<{
     restaurant_id: string;
     name: string;
     is_open: false;
     open_hours: string;
     message: string;
+    nearby_open_alternatives: Array<{
+      restaurant_id: string;
+      name: string;
+      cuisine: string;
+      rating: number;
+      eta_mins: number;
+    }>;
   }> = [];
 
   if (queryLower) {
     for (const r of allCityRestaurants) {
       if (!r.isOpen && r.name.toLowerCase().includes(queryLower)) {
+        const nearby = await findNearbyOpenRestaurants(user, r, 3);
+        const altSummary = nearby.restaurants
+          .map((a) => `${a.name} (${a.eta_mins}m)`)
+          .join(", ");
         closedMatches.push({
           restaurant_id: r.id,
           name: r.name,
           is_open: false,
           open_hours: r.openHours,
-          message: `${r.name} is currently closed and cannot accept orders.`,
+          message: altSummary
+            ? `${r.name} is currently closed. Nearby open alternatives: ${altSummary}.`
+            : `${r.name} is currently closed and cannot accept orders.`,
+          nearby_open_alternatives: nearby.restaurants,
         });
       }
     }
@@ -799,14 +900,21 @@ export async function addToCart(
     };
   }
 
-  // Closed restaurant firewall
+  // Closed restaurant firewall with nearby open alternatives
   if (!restaurant.isOpen) {
+    const nearby = await findNearbyOpenRestaurants(user, restaurant, 3);
+    const openList = nearby.restaurants
+      .map((a) => `${a.name} (${a.cuisine}, ~${a.eta_mins}m)`)
+      .join(", ");
     return {
       ok: false,
       status: 409,
       code: "RESTAURANT_CLOSED",
       message: `${restaurant.name} is currently closed and cannot accept orders.`,
-      hint: "Offer the user an open restaurant in their city using search_restaurants(open_only=true).",
+      hint: openList
+        ? `Offer nearby open alternatives instead: ${openList}.`
+        : "Offer the user an open restaurant in their city using search_restaurants(open_only=true).",
+      safe_alternatives: nearby.safe_dishes,
     };
   }
 
@@ -974,12 +1082,21 @@ export async function previewOrder(
   }
 
   if (!cartView.restaurant.is_open) {
+    const nearby = await findNearbyOpenRestaurants(
+      user,
+      {
+        id: cartView.restaurant.restaurant_id,
+        city: cartView.restaurant.city,
+      },
+      3,
+    );
     return {
       ok: false,
       status: 409,
       code: "RESTAURANT_CLOSED",
       message: `${cartView.restaurant.name} is currently closed and cannot accept orders.`,
-      hint: "Clear your cart or pick dishes from an open restaurant.",
+      hint: "Clear your cart or pick safe dishes from the nearby open alternatives.",
+      safe_alternatives: nearby.safe_dishes,
     };
   }
 
@@ -1166,12 +1283,18 @@ export async function placeOrder(
       .limit(1);
 
     if (!rest || !rest.isOpen) {
+      const nearby = await findNearbyOpenRestaurants(
+        user,
+        { id: conf.restaurantId, city: rest?.city ?? user.city, cuisine: rest?.cuisine },
+        3,
+      );
       return {
         ok: false,
         status: 409,
         code: "RESTAURANT_CLOSED",
         message: `${rest?.name ?? "Restaurant"} is no longer open and cannot accept this order.`,
         hint: "Inform the user that the restaurant closed and offer open alternatives.",
+        safe_alternatives: nearby.safe_dishes,
       };
     }
 
@@ -1822,6 +1945,302 @@ export async function getContextualSuggestions(
       weather,
       suggestions: picked,
     },
+    applied_guardrails: buildAppliedGuardrails(user, user.diet),
+  };
+}
+
+export interface BuildSmartComboParams {
+  max_budget: number;
+  max_spice?: number;
+  cuisine?: string;
+  city?: string;
+  diet_override?: string;
+  max_eta_mins?: number;
+  min_items?: number;
+  max_items?: number;
+  restaurant_id?: string;
+  limit?: number;
+}
+
+export async function buildSmartCombo(
+  user: SafeUser,
+  params: BuildSmartComboParams,
+): Promise<
+  ServiceResult<{
+    city: string;
+    effective_diet: UserDiet;
+    max_budget: number;
+    max_spice: number | null;
+    bundles: BuiltMealBundle[];
+  }>
+> {
+  const db = getDb();
+  const targetCity = normalizeCity(params.city) ?? user.city;
+  const effectiveDiet = resolveEffectiveDiet(user.diet, params.diet_override);
+  const warnings: string[] = [];
+
+  if (params.diet_override && effectiveDiet !== params.diet_override.toLowerCase()) {
+    warnings.push(
+      `Kept stricter profile diet '${user.diet}' (query override cannot loosen dietary restrictions).`,
+    );
+  }
+
+  const conditions = [eq(restaurants.isOpen, true)];
+  if (params.restaurant_id?.trim()) {
+    conditions.push(eq(restaurants.id, params.restaurant_id.trim()));
+  } else {
+    conditions.push(eq(restaurants.city, targetCity));
+  }
+  if (params.cuisine?.trim()) {
+    conditions.push(ilike(restaurants.cuisine, `%${params.cuisine.trim()}%`));
+  }
+
+  const openRestaurants = await db
+    .select()
+    .from(restaurants)
+    .where(and(...conditions))
+    .orderBy(desc(restaurants.rating));
+
+  if (openRestaurants.length === 0) {
+    return {
+      ok: false,
+      status: 404,
+      code: "NO_OPEN_RESTAURANTS",
+      message: `No open restaurants matched in ${targetCity}${params.cuisine ? ` for ${params.cuisine}` : ""}.`,
+      hint: "Try removing the cuisine filter or expanding the budget.",
+    };
+  }
+
+  const restIds = openRestaurants.map((r) => r.id);
+  const allDishes = await db
+    .select()
+    .from(dishes)
+    .where(and(inArray(dishes.restaurantId, restIds), eq(dishes.isAvailable, true)));
+
+  const dishesByRest = new Map<string, DishRow[]>();
+  for (const d of allDishes) {
+    const list = dishesByRest.get(d.restaurantId) ?? [];
+    list.push(d);
+    dishesByRest.set(d.restaurantId, list);
+  }
+
+  const bundles = buildMealBundles(
+    openRestaurants.map((r) => ({
+      id: r.id,
+      name: r.name,
+      city: r.city,
+      cuisine: r.cuisine,
+      rating: r.rating,
+      is_open: r.isOpen,
+      lat: r.lat,
+      lng: r.lng,
+      delivery_fee: r.deliveryFee,
+      packaging_fee: r.packagingFee,
+      dishes: (dishesByRest.get(r.id) ?? []).map((d) => ({
+        id: d.id,
+        name: d.name,
+        description: d.description,
+        veg_type: d.vegType,
+        jain_friendly: d.jainFriendly,
+        spice_level: d.spiceLevel,
+        allergens: d.allergens,
+        price: d.price,
+        prep_minutes: d.prepMinutes,
+        rating: d.rating,
+        is_available: d.isAvailable,
+      })),
+    })),
+    user,
+    { diet: effectiveDiet, allergens: user.allergens },
+    {
+      max_budget: params.max_budget,
+      max_spice: params.max_spice,
+      max_eta_mins: params.max_eta_mins,
+      min_items: params.min_items,
+      max_items: params.max_items,
+      limit: params.limit ?? 3,
+    },
+  );
+
+  if (bundles.length === 0) {
+    return {
+      ok: false,
+      status: 404,
+      code: "NO_COMBO_FOUND",
+      message: `Could not assemble a safe multi-item meal bundle under ₹${params.max_budget}${params.max_spice !== undefined ? ` with spice ≤ ${params.max_spice}` : ""}.`,
+      hint: "Try raising max_budget or relaxing max_spice slightly.",
+    };
+  }
+
+  return {
+    ok: true,
+    data: {
+      city: targetCity,
+      effective_diet: effectiveDiet,
+      max_budget: params.max_budget,
+      max_spice: params.max_spice ?? null,
+      bundles,
+    },
+    warnings: warnings.length > 0 ? warnings : undefined,
+    applied_guardrails: buildAppliedGuardrails(user, effectiveDiet),
+  };
+}
+
+export interface FindDishSwapsParams {
+  dish_id?: string;
+  dish_query?: string;
+  goal: SwapGoal;
+  max_spice?: number;
+  max_price?: number;
+  same_restaurant_only?: boolean;
+  limit?: number;
+}
+
+export async function findDishSwaps(
+  user: SafeUser,
+  params: FindDishSwapsParams,
+): Promise<
+  ServiceResult<{
+    source_dish: {
+      dish_id: string;
+      restaurant_id: string;
+      restaurant_name: string;
+      cuisine: string;
+      name: string;
+      spice_level: number;
+      price: number;
+      prep_minutes: number;
+    };
+    goal: SwapGoal;
+    swaps: SwapCandidate[];
+  }>
+> {
+  const db = getDb();
+  let sourceDishRow: { dish: DishRow; restaurant: RestaurantRow } | undefined;
+
+  if (params.dish_id?.trim()) {
+    const [row] = await db
+      .select({ dish: dishes, restaurant: restaurants })
+      .from(dishes)
+      .innerJoin(restaurants, eq(dishes.restaurantId, restaurants.id))
+      .where(eq(dishes.id, params.dish_id.trim()))
+      .limit(1);
+    sourceDishRow = row;
+  } else {
+    const cartView = await buildCartViewForUser(user);
+    if (cartView.items.length === 0) {
+      return {
+        ok: false,
+        status: 400,
+        code: "EMPTY_CART",
+        message: "No dish_id provided and your cart is currently empty.",
+        hint: "Pass a dish_id or add an item to your cart before requesting swaps.",
+      };
+    }
+
+    const q = params.dish_query?.trim().toLowerCase() ?? "";
+    const matchedCartItem = q
+      ? cartView.items.find((i) => i.name.toLowerCase().includes(q))
+      : cartView.items[cartView.items.length - 1];
+
+    if (!matchedCartItem) {
+      return {
+        ok: false,
+        status: 404,
+        code: "DISH_NOT_IN_CART",
+        message: `Could not find '${params.dish_query}' in your current cart.`,
+        hint: `Current cart items: ${cartView.items.map((i) => `${i.name} (${i.dish_id})`).join(", ")}.`,
+      };
+    }
+
+    const [row] = await db
+      .select({ dish: dishes, restaurant: restaurants })
+      .from(dishes)
+      .innerJoin(restaurants, eq(dishes.restaurantId, restaurants.id))
+      .where(eq(dishes.id, matchedCartItem.dish_id))
+      .limit(1);
+    sourceDishRow = row;
+  }
+
+  if (!sourceDishRow) {
+    return {
+      ok: false,
+      status: 404,
+      code: "DISH_NOT_FOUND",
+      message: `Dish '${params.dish_id ?? params.dish_query ?? ""}' was not found.`,
+      hint: "Call view_cart or get_menu to pick a valid dish_id.",
+    };
+  }
+
+  const cityRows = await db
+    .select({ dish: dishes, restaurant: restaurants })
+    .from(dishes)
+    .innerJoin(restaurants, eq(dishes.restaurantId, restaurants.id))
+    .where(
+      and(
+        eq(restaurants.city, sourceDishRow.restaurant.city),
+        eq(restaurants.isOpen, true),
+        eq(dishes.isAvailable, true),
+      ),
+    );
+
+  const swaps = findDishSwapCandidates(
+    {
+      id: sourceDishRow.dish.id,
+      restaurant_id: sourceDishRow.restaurant.id,
+      cuisine: sourceDishRow.restaurant.cuisine,
+      name: sourceDishRow.dish.name,
+      spice_level: sourceDishRow.dish.spiceLevel,
+      price: sourceDishRow.dish.price,
+      prep_minutes: sourceDishRow.dish.prepMinutes,
+    },
+    cityRows.map((r) => ({
+      id: r.dish.id,
+      restaurant_id: r.restaurant.id,
+      restaurant_name: r.restaurant.name,
+      cuisine: r.restaurant.cuisine,
+      is_open: r.restaurant.isOpen,
+      is_available: r.dish.isAvailable,
+      name: r.dish.name,
+      description: r.dish.description,
+      veg_type: r.dish.vegType,
+      jain_friendly: r.dish.jainFriendly,
+      spice_level: r.dish.spiceLevel,
+      allergens: r.dish.allergens,
+      price: r.dish.price,
+      prep_minutes: r.dish.prepMinutes,
+      rating: r.dish.rating,
+    })),
+    user,
+    {
+      goal: params.goal,
+      max_spice: params.max_spice,
+      max_price: params.max_price,
+      same_restaurant_only: params.same_restaurant_only,
+      limit: params.limit ?? 5,
+    },
+  );
+
+  return {
+    ok: true,
+    data: {
+      source_dish: {
+        dish_id: sourceDishRow.dish.id,
+        restaurant_id: sourceDishRow.restaurant.id,
+        restaurant_name: sourceDishRow.restaurant.name,
+        cuisine: sourceDishRow.restaurant.cuisine,
+        name: sourceDishRow.dish.name,
+        spice_level: sourceDishRow.dish.spiceLevel,
+        price: sourceDishRow.dish.price,
+        prep_minutes: sourceDishRow.dish.prepMinutes,
+      },
+      goal: params.goal,
+      swaps,
+    },
+    warnings:
+      swaps.length === 0
+        ? [`No safe ${params.goal.replace("_", " ")} swap found for ${sourceDishRow.dish.name}.`]
+        : undefined,
     applied_guardrails: buildAppliedGuardrails(user, user.diet),
   };
 }

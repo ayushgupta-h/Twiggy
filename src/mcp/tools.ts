@@ -7,7 +7,9 @@ import type { WeatherOverride } from "@/src/domain/weather";
 import { toSafeUser, type SafeUser } from "@/src/services/auth-service";
 import {
   addToCart,
+  buildSmartCombo,
   cancelOrder,
+  findDishSwaps,
   getContextualSuggestions,
   getMenu,
   placeOrder,
@@ -384,6 +386,77 @@ export function registerTwiggyTools(server: McpServer): void {
       if (!res.ok) return formatToolError(res, { user_city: user.city });
       return formatToolSuccess(res.data, {
         user_city: user.city,
+        warnings: res.warnings,
+      });
+    },
+  );
+
+  // 12. Bonus: build_smart_combo
+  server.registerTool(
+    "build_smart_combo",
+    {
+      title: "Build Smart Meal Combo",
+      description:
+        "Automatically assemble multi-item meals (main + side + dessert) from open restaurants strictly under a total reconciled grand_total budget (including fees & 5% GST) and optional spice ceiling, filtered by user diet and allergens.",
+      inputSchema: z.object({
+        max_budget: z.number().int().min(100).describe("Maximum grand_total budget in INR (includes delivery, packaging, and 5% GST)."),
+        max_spice: z.number().int().min(0).max(5).optional().describe("Optional maximum spice level (0-5) for every item."),
+        cuisine: z.string().optional().describe("Optional cuisine filter."),
+        city: z.string().optional().describe("Optional city override (defaults to user profile city)."),
+        diet_override: z.string().optional().describe("Optional STRICTER diet filter (jain, veg, eggetarian, nonveg)."),
+        max_eta_mins: z.number().int().min(1).optional(),
+        min_items: z.number().int().min(2).max(3).optional().default(2),
+        max_items: z.number().int().min(2).max(3).optional().default(3),
+        restaurant_id: z.coerce.string().min(1).optional(),
+        limit: z.number().int().min(1).max(5).optional().default(3),
+      }),
+      outputSchema: mcpEnvelopeOutputSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (args, ctx) => {
+      const user = await loadAuthenticatedUser(ctx);
+      if (!user) return unauthError();
+
+      const res = await buildSmartCombo(user, args);
+      if (!res.ok) return formatToolError(res, { user_city: user.city });
+      return formatToolSuccess(res.data, {
+        user_city: user.city,
+        applied_guardrails: res.applied_guardrails,
+        warnings: res.warnings,
+      });
+    },
+  );
+
+  // 13. Core Multi-Turn UX: find_dish_swaps
+  server.registerTool(
+    "find_dish_swaps",
+    {
+      title: "Find Intelligent Dish Swaps",
+      description:
+        "Find safe replacement dishes for a cart item or dish_id matching a swap goal ('less_spicy', 'spicier', 'cheaper', 'faster', 'similar_safe'). Prefers same restaurant for atomic replace_dish_id swap in add_to_cart.",
+      inputSchema: z.object({
+        dish_id: z.coerce.string().min(1).optional().describe("Optional explicit dish ID to replace."),
+        dish_query: z.string().optional().describe("Optional dish name keyword matched against current cart (e.g. 'paneer')."),
+        goal: z
+          .enum(["less_spicy", "spicier", "cheaper", "faster", "similar_safe"])
+          .describe("Desired swap improvement goal."),
+        max_spice: z.number().int().min(0).max(5).optional(),
+        max_price: z.number().int().min(0).optional(),
+        same_restaurant_only: z.boolean().optional().default(false),
+        limit: z.number().int().min(1).max(10).optional().default(5),
+      }),
+      outputSchema: mcpEnvelopeOutputSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (args, ctx) => {
+      const user = await loadAuthenticatedUser(ctx);
+      if (!user) return unauthError();
+
+      const res = await findDishSwaps(user, args);
+      if (!res.ok) return formatToolError(res, { user_city: user.city });
+      return formatToolSuccess(res.data, {
+        user_city: user.city,
+        applied_guardrails: res.applied_guardrails,
         warnings: res.warnings,
       });
     },

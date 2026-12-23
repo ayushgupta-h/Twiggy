@@ -9,8 +9,9 @@ import { LogOut, Send, ShieldCheck, Sparkles, User } from "lucide-react";
 import { signOutFirebase } from "@/src/lib/firebase/client";
 import { AuthProfileModal, type ClientUser } from "./auth-profile-modal";
 import { CartSidebar, type CartSidebarData } from "./cart-sidebar";
+import { DemoPresetsBar } from "./demo-presets-bar";
 import { LiveOrderCard, type TrackedOrderData } from "./live-order-card";
-import { ToolTracePill } from "./tool-trace-pill";
+import { hasInjectionNeutralized, ToolTracePill } from "./tool-trace-pill";
 import {
   speakTextWithFallback,
   stopActiveSpeech,
@@ -64,6 +65,16 @@ export function GenieWorkspace({
   });
 
   const isBusy = status === "streaming" || status === "submitted";
+
+  const shieldNeutralizedCount = messages.reduce((count, msg) => {
+    for (const part of msg.parts) {
+      if (part.type.startsWith("tool-") || part.type === "dynamic-tool") {
+        const p = part as { output?: unknown };
+        if (hasInjectionNeutralized(p.output)) count += 1;
+      }
+    }
+    return count;
+  }, 0);
 
   const refreshSidebar = useCallback(async () => {
     try {
@@ -165,6 +176,25 @@ export function GenieWorkspace({
 
         {user && (
           <div className="flex items-center gap-2">
+            <div
+              title={
+                shieldNeutralizedCount > 0
+                  ? `${shieldNeutralizedCount} prompt-injection payload(s) neutralized by OWASP sanitizer`
+                  : "OWASP prompt-injection sanitizer is active on all catalog responses"
+              }
+              className={`hidden sm:flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                shieldNeutralizedCount > 0
+                  ? "border-purple-300 bg-purple-100 text-purple-900"
+                  : "border-emerald-200 bg-emerald-50 text-emerald-800"
+              }`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>
+                {shieldNeutralizedCount > 0
+                  ? `Security Shield · ${shieldNeutralizedCount} Blocked`
+                  : "Security Shield"}
+              </span>
+            </div>
             <button
               type="button"
               onClick={() => setShowProfile(true)}
@@ -314,6 +344,15 @@ export function GenieWorkspace({
 
             <div ref={scrollEndRef} />
           </div>
+
+          {/* One-Click Eval & Demo Presets Bar */}
+          {user && (
+            <DemoPresetsBar
+              city={user.city}
+              disabled={isBusy}
+              onSelectPrompt={(prompt) => handleSend(prompt)}
+            />
+          )}
 
           {/* Weather & IST Suggestions Bar */}
           {user && (
