@@ -5,12 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
-import { LogOut, Send, ShieldCheck, Sparkles, User } from "lucide-react";
+import { Check, Copy, LogOut, Send, ShieldCheck, Sparkles, User, Volume2 } from "lucide-react";
 import { signOutFirebase } from "@/src/lib/firebase/client";
 import { AuthProfileModal, type ClientUser } from "./auth-profile-modal";
 import { CartSidebar, type CartSidebarData } from "./cart-sidebar";
 import { DemoPresetsBar } from "./demo-presets-bar";
 import { ExplorePanel } from "./explore-panel";
+import { GenieMarkdown } from "./genie-markdown";
 import { GenieThinkingCard } from "./genie-thinking-card";
 import { LiveOrderCard, type TrackedOrderData } from "./live-order-card";
 import { OrdersPanel } from "./orders-panel";
@@ -63,8 +64,33 @@ export function GenieWorkspace({
   const [input, setInput] = useState(initialPrompt ?? "");
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [weatherRefreshKey, setWeatherRefreshKey] = useState(0);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const copyResetTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyResetTimerRef.current !== null) {
+        window.clearTimeout(copyResetTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopyMessage = useCallback(async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedMsgId(id);
+      if (copyResetTimerRef.current !== null) {
+        window.clearTimeout(copyResetTimerRef.current);
+      }
+      copyResetTimerRef.current = window.setTimeout(() => {
+        setCopiedMsgId((current) => (current === id ? null : current));
+      }, 1800);
+    } catch {
+      // ignore clipboard permission errors
+    }
+  }, []);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const lastSpokenMsgIdRef = useRef<string | null>(null);
 
@@ -279,7 +305,7 @@ export function GenieWorkspace({
       <div className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-[1fr_360px]">
         {/* Chat Column (kept mounted so tab switches never drop history or streaming replies) */}
         <main className={`${activeTab === "chat" ? "flex" : "hidden"} min-h-0 flex-col bg-[color:var(--cream)]`}>
-          <div className="flex-1 overflow-y-auto px-4 py-5 space-y-4 sm:px-6">
+          <div className="flex-1 overflow-y-auto px-4 py-5 space-y-6 sm:px-6">
             {messages.length === 0 && (
               <div className="mx-auto mt-8 max-w-2xl text-center">
                 <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[color:var(--red)] shadow-[0_12px_28px_rgba(196,19,9,0.28)] ring-4 ring-[color:var(--cream-soft)]">
@@ -316,74 +342,141 @@ export function GenieWorkspace({
               </div>
             )}
 
-            {messages.map((msg) => (
-              <div
-                key={msg.id}
-                className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
-              >
+            {messages.map((msg, msgIndex) => {
+              if (msg.role === "user") {
+                return (
+                  <div key={msg.id} className="flex justify-end">
+                    <div className="max-w-[78%] rounded-[22px] rounded-br-[6px] bg-[color:var(--red)] px-4 py-2.5 text-[14.5px] font-medium leading-relaxed text-white shadow-[0_8px_18px_rgba(196,19,9,0.22)]">
+                      {msg.parts.map((part, idx) =>
+                        part.type === "text" ? (
+                          <div key={`${msg.id}-t-${idx}`} className="whitespace-pre-wrap">
+                            {part.text}
+                          </div>
+                        ) : null,
+                      )}
+                    </div>
+                  </div>
+                );
+              }
+
+              const fullAssistantText = msg.parts
+                .filter((p): p is { type: "text"; text: string } => p.type === "text")
+                .map((p) => p.text)
+                .join("\n\n")
+                .trim();
+              const isStreamingThis = isBusy && msgIndex === messages.length - 1;
+              const isCopied = copiedMsgId === msg.id;
+
+              return (
                 <div
-                  className={`max-w-[85%] rounded-[20px] px-4 py-3 text-sm leading-relaxed ${
-                    msg.role === "user"
-                      ? "bg-[color:var(--red)] text-white font-medium shadow-[0_8px_18px_rgba(196,19,9,0.22)]"
-                      : "bg-[color:var(--cream-soft)] text-[color:var(--brown)] border border-[rgba(61,36,21,0.14)] shadow-[0_6px_16px_rgba(80,40,10,0.06)]"
-                  }`}
+                  key={msg.id}
+                  className="flex w-full max-w-[820px] items-start gap-3 sm:gap-3.5"
                 >
-                  {msg.parts.map((part, idx) => {
-                    if (part.type === "text") {
-                      return (
-                        <div key={`${msg.id}-t-${idx}`} className="whitespace-pre-wrap">
-                          {part.text}
-                        </div>
-                      );
-                    }
+                  <div
+                    className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[color:var(--red)] text-[#fffaf1] shadow-[0_4px_12px_rgba(196,19,9,0.25)] ring-2 ring-[#fffaf1]"
+                    aria-hidden="true"
+                  >
+                    <Sparkles className="h-4 w-4" />
+                  </div>
 
-                    if (part.type.startsWith("tool-") || part.type === "dynamic-tool") {
-                      const p = part as {
-                        type: string;
-                        toolName?: string;
-                        state?: string;
-                        input?: unknown;
-                        output?: unknown;
-                      };
-                      const toolName =
-                        p.toolName ?? part.type.replace(/^tool-/, "");
-                      const placedOrderId =
-                        toolName === "place_order"
-                          ? extractOrderIdFromOutput(p.output)
-                          : null;
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-1.5 flex items-center gap-2">
+                      <span className="text-xs font-extrabold tracking-tight text-[color:var(--brown)]">
+                        Twiggy Genie
+                      </span>
+                    </div>
 
-                      return (
-                        <div key={`${msg.id}-tool-${idx}`}>
-                          <ToolTracePill
-                            toolName={toolName}
-                            state={p.state ?? "output-available"}
-                            input={p.input}
-                            output={p.output}
-                            onConfirmOrder={(confId, highValue) =>
-                              handleSend(
-                                highValue
-                                  ? `Yes, I explicitly confirm the high-value order above ₹2,000. Please place order with confirmation_id ${confId} and confirm_high_value: true.`
-                                  : `Yes, confirmed! Please place order with confirmation_id ${confId}.`,
-                              )
-                            }
-                          />
-                          {placedOrderId && (
-                            <div className="mt-2">
-                              <LiveOrderCard
-                                orderId={placedOrderId}
-                                onOrderUpdate={handleOrderUpdate}
-                              />
+                    <div className="space-y-2.5">
+                      {msg.parts.map((part, idx) => {
+                        if (part.type === "text") {
+                          return (
+                            <div key={`${msg.id}-t-${idx}`} className="py-0.5">
+                              <GenieMarkdown content={part.text} />
                             </div>
-                          )}
-                        </div>
-                      );
-                    }
+                          );
+                        }
 
-                    return null;
-                  })}
+                        if (part.type.startsWith("tool-") || part.type === "dynamic-tool") {
+                          const p = part as {
+                            type: string;
+                            toolName?: string;
+                            state?: string;
+                            input?: unknown;
+                            output?: unknown;
+                          };
+                          const toolName =
+                            p.toolName ?? part.type.replace(/^tool-/, "");
+                          const placedOrderId =
+                            toolName === "place_order"
+                              ? extractOrderIdFromOutput(p.output)
+                              : null;
+
+                          return (
+                            <div key={`${msg.id}-tool-${idx}`}>
+                              <ToolTracePill
+                                toolName={toolName}
+                                state={p.state ?? "output-available"}
+                                input={p.input}
+                                output={p.output}
+                                onConfirmOrder={(confId, highValue) =>
+                                  handleSend(
+                                    highValue
+                                      ? `Yes, I explicitly confirm the high-value order above ₹2,000. Please place order with confirmation_id ${confId} and confirm_high_value: true.`
+                                      : `Yes, confirmed! Please place order with confirmation_id ${confId}.`,
+                                  )
+                                }
+                              />
+                              {placedOrderId && (
+                                <div className="mt-2">
+                                  <LiveOrderCard
+                                    orderId={placedOrderId}
+                                    onOrderUpdate={handleOrderUpdate}
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          );
+                        }
+
+                        return null;
+                      })}
+                    </div>
+
+                    {fullAssistantText && !isStreamingThis && (
+                      <div className="mt-2 flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyMessage(msg.id, fullAssistantText)}
+                          title="Copy answer"
+                          className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold text-[rgba(61,36,21,0.68)] transition hover:bg-[rgba(61,36,21,0.08)] hover:text-[color:var(--brown)] cursor-pointer"
+                        >
+                          {isCopied ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-emerald-700" />
+                              <span className="text-emerald-700">Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" />
+                              <span>Copy</span>
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => speakTextWithFallback(fullAssistantText, audioRef)}
+                          title="Read answer aloud"
+                          className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold text-[rgba(61,36,21,0.68)] transition hover:bg-[rgba(61,36,21,0.08)] hover:text-[color:var(--brown)] cursor-pointer"
+                        >
+                          <Volume2 className="h-3.5 w-3.5" />
+                          <span>Listen</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
 
             {isBusy && (
               <div className="flex justify-start">
