@@ -49,6 +49,29 @@ body {
   color: #fff;
 }
 
+/* ---- Scoped workspace theme (/app) echoing the landing page's cream/red/brown DNA ---- */
+.twiggy-app {
+  background: var(--cream);
+  color: var(--brown);
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+}
+
+.twiggy-app ::selection {
+  background: var(--red);
+  color: #fff;
+}
+
+.twiggy-card {
+  background: var(--cream-soft);
+  border: 1px solid rgba(61, 36, 21, 0.15);
+  box-shadow: 0 10px 26px rgba(80, 40, 10, 0.08);
+}
+
+.twiggy-paper {
+  background: #fffaf1;
+  border: 1px solid rgba(61, 36, 21, 0.14);
+}
+
 /* ---- Fat rounded display serif (Cooper Black style) ---- */
 .font-display {
   font-family: var(--font-fraunces), Georgia, serif;

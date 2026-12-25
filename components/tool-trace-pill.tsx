@@ -97,22 +97,22 @@ export function ToolTracePill({
 
   const badges: Array<{ label: string; tone: string }> = [];
   if (envelope?.error?.code === "ALLERGEN_VIOLATION") {
-    badges.push({ label: "Allergen Blocked", tone: "bg-red-100 text-red-800 border-red-200" });
+    badges.push({ label: "Allergen Blocked", tone: "bg-[color:var(--red)]/12 text-[color:var(--red-deep)] border-[color:var(--red)]/30" });
   } else if (envelope?.error?.code === "DIET_VIOLATION") {
-    badges.push({ label: "Diet Blocked", tone: "bg-amber-100 text-amber-800 border-amber-200" });
+    badges.push({ label: "Diet Blocked", tone: "bg-[color:var(--orange)]/15 text-[color:var(--rust)] border-[color:var(--orange)]/35" });
   } else if (envelope?.error?.code === "RESTAURANT_CLOSED") {
-    badges.push({ label: "Closed Blocked", tone: "bg-zinc-200 text-zinc-800 border-zinc-300" });
+    badges.push({ label: "Closed Blocked", tone: "bg-[#e7d2b1] text-[color:var(--brown)] border-[rgba(61,36,21,0.28)]" });
   } else if (envelope?.error?.code === "HIGH_VALUE_RECONFIRMATION_REQUIRED") {
-    badges.push({ label: "High-Value >₹2,000 Gate", tone: "bg-orange-100 text-orange-800 border-orange-200" });
+    badges.push({ label: "High-Value >₹2,000 Gate", tone: "bg-[color:var(--orange)]/18 text-[color:var(--rust)] border-[color:var(--orange)]/40" });
   }
   if (injectionNeutralized) {
     badges.push({
       label: "Security Shield Active",
-      tone: "bg-purple-100 text-purple-900 border-purple-300",
+      tone: "bg-[color:var(--wine)] text-[color:var(--cream)] border-[color:var(--wine)]",
     });
   }
   if (toolName === "preview_order" && envelope?.ok && envelope.data?.confirmation_id) {
-    badges.push({ label: "Confirmation Minted", tone: "bg-emerald-100 text-emerald-800 border-emerald-200" });
+    badges.push({ label: "Confirmation Minted", tone: "bg-[color:var(--teal)]/18 text-[#165e56] border-[color:var(--teal)]/40" });
   }
 
   const previewData =
@@ -137,40 +137,40 @@ export function ToolTracePill({
   return (
     <div className="my-1.5 space-y-2">
       <div
-        className={`rounded-lg border text-xs transition ${
+        className={`rounded-xl border text-xs transition ${
           isError
-            ? "border-red-200 bg-red-50/70"
+            ? "border-[color:var(--red)]/35 bg-[color:var(--red)]/8"
             : isPending
-              ? "border-amber-200 bg-amber-50/70"
-              : "border-emerald-200/80 bg-emerald-50/50"
+              ? "border-[color:var(--orange)]/40 bg-[color:var(--yellow)]/15"
+              : "border-[color:var(--teal)]/35 bg-[#fffaf1]"
         }`}
       >
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left"
+          className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left cursor-pointer"
         >
           {expanded ? (
-            <ChevronDown className="h-3.5 w-3.5 text-neutral-500 shrink-0" />
+            <ChevronDown className="h-3.5 w-3.5 text-[rgba(61,36,21,0.55)] shrink-0" />
           ) : (
-            <ChevronRight className="h-3.5 w-3.5 text-neutral-500 shrink-0" />
+            <ChevronRight className="h-3.5 w-3.5 text-[rgba(61,36,21,0.55)] shrink-0" />
           )}
           {isError ? (
-            <ShieldAlert className="h-3.5 w-3.5 text-red-600 shrink-0" />
+            <ShieldAlert className="h-3.5 w-3.5 text-[color:var(--red)] shrink-0" />
           ) : isPending ? (
-            <Wrench className="h-3.5 w-3.5 animate-pulse text-amber-600 shrink-0" />
+            <Wrench className="h-3.5 w-3.5 animate-pulse text-[color:var(--orange)] shrink-0" />
           ) : (
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+            <ShieldCheck className="h-3.5 w-3.5 text-[color:var(--teal)] shrink-0" />
           )}
-          <span className="font-mono font-medium text-neutral-800">{toolName}</span>
-          <span className="text-[11px] text-neutral-500">
+          <span className="font-mono font-bold text-[color:var(--brown)]">{toolName}</span>
+          <span className="text-[11px] text-[rgba(61,36,21,0.6)]">
             {isPending ? "running..." : isError ? envelope?.error?.code ?? "error" : "ok"}
           </span>
           <div className="ml-auto flex flex-wrap items-center gap-1">
             {badges.map((b) => (
               <span
                 key={b.label}
-                className={`rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${b.tone}`}
+                className={`rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${b.tone}`}
               >
                 {b.label}
               </span>
@@ -179,17 +179,17 @@ export function ToolTracePill({
         </button>
 
         {expanded && (
-          <div className="border-t border-black/5 px-3 py-2 space-y-2 text-[11px]">
+          <div className="border-t border-[rgba(61,36,21,0.1)] px-3 py-2 space-y-2 text-[11px]">
             <div>
-              <div className="font-semibold text-neutral-600 mb-0.5">Arguments</div>
-              <pre className="overflow-x-auto rounded bg-white/80 p-2 font-mono text-[10px] text-neutral-700 border border-neutral-200/70">
+              <div className="font-bold text-[color:var(--brown)] mb-0.5">Arguments</div>
+              <pre className="overflow-x-auto rounded-lg bg-[color:var(--cream)] p-2 font-mono text-[10px] text-[color:var(--brown)] border border-[rgba(61,36,21,0.12)]">
                 {JSON.stringify(input ?? {}, null, 2)}
               </pre>
             </div>
             {output !== undefined && (
               <div>
-                <div className="font-semibold text-neutral-600 mb-0.5">Output</div>
-                <pre className="max-h-56 overflow-auto rounded bg-white/80 p-2 font-mono text-[10px] text-neutral-700 border border-neutral-200/70">
+                <div className="font-bold text-[color:var(--brown)] mb-0.5">Output</div>
+                <pre className="max-h-56 overflow-auto rounded-lg bg-[color:var(--cream)] p-2 font-mono text-[10px] text-[color:var(--brown)] border border-[rgba(61,36,21,0.12)]">
                   {JSON.stringify(envelope ?? output, null, 2)}
                 </pre>
               </div>
@@ -199,43 +199,43 @@ export function ToolTracePill({
       </div>
 
       {injectionNeutralized && (
-        <div className="flex items-start gap-2 rounded-lg border border-purple-300 bg-purple-50 px-2.5 py-2 text-[11px] text-purple-950">
-          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-purple-700" />
+        <div className="flex items-start gap-2 rounded-xl border border-[color:var(--wine)]/35 bg-[color:var(--wine)]/10 px-3 py-2 text-[11px] text-[color:var(--wine)]">
+          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[color:var(--wine)]" />
           <div>
-            <span className="font-semibold">Security Shield Neutralized Prompt Injection.</span>{" "}
+            <span className="font-bold">Security Shield Neutralized Prompt Injection.</span>{" "}
             Hidden instructions inside untrusted catalog text were scrubbed before reaching the model.
           </div>
         </div>
       )}
 
       {previewData?.confirmation_id && previewData.pricing && onConfirmOrder && (
-        <div className="rounded-xl border border-orange-200 bg-white p-3.5 shadow-sm">
-          <div className="flex items-center justify-between gap-2 mb-2">
+        <div className="rounded-[20px] border-2 border-[rgba(61,36,21,0.2)] bg-[#fffaf1] p-4 shadow-[0_10px_24px_rgba(80,40,10,0.12)]">
+          <div className="flex items-center justify-between gap-2 mb-2.5">
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-orange-600">
+              <div className="text-[10.5px] font-extrabold uppercase tracking-[0.16em] text-[color:var(--orange)]">
                 Order Preview
               </div>
-              <div className="text-sm font-semibold text-neutral-900">
-                {previewData.restaurant?.name ?? "Restaurant"} · ETA ~{previewData.eta_mins ?? 30} min
+              <div className="font-display text-base text-[color:var(--brown)]">
+                {previewData.restaurant?.name ?? "Restaurant"} · ~{previewData.eta_mins ?? 30} min
               </div>
             </div>
-            <span className="rounded bg-neutral-100 px-2 py-0.5 font-mono text-[10px] text-neutral-600">
+            <span className="rounded-full bg-[color:var(--cream)] px-2.5 py-0.5 font-mono text-[10px] font-bold text-[color:var(--brown)] border border-[rgba(61,36,21,0.14)]">
               {previewData.confirmation_id}
             </span>
           </div>
 
-          <div className="divide-y divide-neutral-100 text-xs mb-2.5">
+          <div className="divide-y divide-dashed divide-[rgba(61,36,21,0.16)] text-xs mb-2.5">
             {(previewData.pricing.items ?? []).map((item, idx) => (
-              <div key={`${item.name}-${idx}`} className="flex justify-between py-1">
-                <span className="text-neutral-700">
+              <div key={`${item.name}-${idx}`} className="flex justify-between py-1.5">
+                <span className="text-[color:var(--brown)]">
                   {item.quantity}× {item.name}
                 </span>
-                <span className="font-medium text-neutral-900">₹{item.line_total}</span>
+                <span className="font-bold text-[color:var(--brown)]">₹{item.line_total}</span>
               </div>
             ))}
           </div>
 
-          <div className="space-y-0.5 border-t border-neutral-200 pt-2 text-xs text-neutral-600">
+          <div className="space-y-0.5 border-t border-dashed border-[rgba(61,36,21,0.2)] pt-2 text-xs text-[rgba(61,36,21,0.78)]">
             <div className="flex justify-between">
               <span>Subtotal</span>
               <span>₹{previewData.pricing.items_subtotal}</span>
@@ -252,14 +252,16 @@ export function ToolTracePill({
               <span>Taxes (5% GST)</span>
               <span>₹{previewData.pricing.taxes}</span>
             </div>
-            <div className="flex justify-between pt-1 text-sm font-bold text-neutral-900">
+            <div className="flex justify-between pt-1.5 text-sm font-bold text-[color:var(--brown)]">
               <span>Grand Total</span>
-              <span>₹{previewData.pricing.grand_total}</span>
+              <span className="font-display text-lg text-[color:var(--red)]">
+                ₹{previewData.pricing.grand_total}
+              </span>
             </div>
           </div>
 
           {previewData.requires_high_value_ack && (
-            <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-orange-300 bg-orange-50 p-2 text-xs text-orange-900">
+            <div className="mt-2.5 flex items-start gap-2 rounded-xl border border-[color:var(--orange)]/40 bg-[color:var(--orange)]/12 p-2.5 text-xs text-[color:var(--rust)] font-medium">
               <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
               <span>{previewData.high_value_warning}</span>
             </div>
@@ -273,16 +275,16 @@ export function ToolTracePill({
                 Boolean(previewData.requires_high_value_ack),
               )
             }
-            className={`mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-white transition ${
+            className={`btn-pill mt-3 w-full ${
               previewData.requires_high_value_ack
-                ? "bg-orange-600 hover:bg-orange-700"
-                : "bg-emerald-600 hover:bg-emerald-700"
+                ? "bg-[color:var(--orange)]!"
+                : "bg-[color:var(--teal)]!"
             }`}
           >
             <CheckCircle2 className="h-3.5 w-3.5" />
             {previewData.requires_high_value_ack
-              ? `Confirm High-Value Order (₹${previewData.pricing.grand_total})`
-              : `Confirm & Place Order (₹${previewData.pricing.grand_total})`}
+              ? `CONFIRM HIGH-VALUE (₹${previewData.pricing.grand_total})`
+              : `CONFIRM & PLACE ORDER (₹${previewData.pricing.grand_total})`}
           </button>
         </div>
       )}

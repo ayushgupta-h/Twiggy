@@ -26,6 +26,7 @@ import {
   type OrderHelpTopicId,
 } from "@/src/domain/order-help";
 import type { ClientUser } from "./auth-profile-modal";
+import { Sparkle } from "./landing/Sparkle";
 import { LiveOrderCard, type TrackedOrderData } from "./live-order-card";
 
 type OrderFilter = "all" | "active" | "delivered" | "cancelled";
@@ -43,12 +44,12 @@ const ACTIVE_STATUSES = new Set(["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DEL
 const TICKETS_STORAGE_KEY = "twiggy_order_help_tickets_v1";
 
 const STATUS_BADGES: Record<string, string> = {
-  PLACED: "bg-blue-50 text-blue-700 border-blue-200",
-  ACCEPTED: "bg-indigo-50 text-indigo-700 border-indigo-200",
-  PREPARING: "bg-amber-50 text-amber-800 border-amber-200",
-  OUT_FOR_DELIVERY: "bg-orange-50 text-orange-700 border-orange-200",
-  DELIVERED: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  CANCELLED: "bg-red-50 text-red-700 border-red-200",
+  PLACED: "bg-[color:var(--wine)] text-[color:var(--cream)] border-[color:var(--wine)]",
+  ACCEPTED: "bg-[color:var(--magenta)] text-white border-[color:var(--magenta)]",
+  PREPARING: "bg-[color:var(--orange)] text-white border-[color:var(--orange)]",
+  OUT_FOR_DELIVERY: "bg-[color:var(--red)] text-white border-[color:var(--red)]",
+  DELIVERED: "bg-[color:var(--teal)] text-white border-[color:var(--teal)]",
+  CANCELLED: "bg-[color:var(--cream)] text-[color:var(--brown)] border-[rgba(61,36,21,0.28)]",
 };
 
 function formatPlacedAt(iso?: string): string {
@@ -332,56 +333,75 @@ export function OrdersPanel({
   };
 
   return (
-    <div className="flex-1 overflow-y-auto bg-neutral-50/40 px-4 py-5 sm:px-6">
+    <div className="flex-1 overflow-y-auto bg-[color:var(--cream)] px-4 py-6 sm:px-6">
       <div className="mx-auto max-w-4xl space-y-6">
         {/* Header & Summary KPIs */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="text-lg font-bold text-neutral-900">Your Orders &amp; Help</h2>
-            <p className="text-xs text-neutral-500">
-              Live SSE tracking, full GST receipts, one-click reorder, and order support for{" "}
-              <span className="font-medium text-neutral-700">{user.city}</span>.
+            <p className="text-[11px] font-extrabold tracking-[0.2em] text-[color:var(--orange)]">
+              02 — LIVE TRACKING &amp; SUPPORT
+            </p>
+            <h2 className="font-display mt-1 text-[clamp(26px,3.2vw,36px)] leading-none text-[color:var(--brown)]">
+              YOUR ORDERS
+            </h2>
+            <p className="mt-1.5 text-xs font-medium text-[rgba(61,36,21,0.72)]">
+              Live SSE tracking, GST receipts, one-click reorder, and order support for{" "}
+              <span className="font-bold text-[color:var(--brown)]">{user.city}</span>.
             </p>
           </div>
           <div className="flex items-center gap-2">
             <a
               href="#order-help-section"
-              className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-3 py-1.5 text-xs font-semibold text-orange-700 hover:bg-orange-100 transition"
+              className="btn-pill text-[11px]! py-1.5!"
             >
               <LifeBuoy className="h-3.5 w-3.5" aria-hidden="true" />
-              Order Help
+              ORDER HELP
             </a>
             <button
               type="button"
               onClick={handleRefresh}
               disabled={refreshing}
-              className="inline-flex items-center gap-1.5 rounded-full border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-50 cursor-pointer"
+              className="btn-pill btn-pill--outline text-[11px]! py-1.5! disabled:opacity-50"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
                 aria-hidden="true"
               />
-              Refresh
+              REFRESH
             </button>
           </div>
         </div>
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-2xl border border-neutral-200 bg-white p-3.5">
-            <p className="text-[11px] font-medium text-neutral-500">Total orders</p>
-            <p className="mt-1 text-xl font-bold text-neutral-900">{orders.length}</p>
+          <div className="twiggy-card rounded-[22px] p-4">
+            <p className="text-[10.5px] font-extrabold tracking-[0.12em] text-[rgba(61,36,21,0.58)]">
+              TOTAL ORDERS
+            </p>
+            <p className="font-display mt-1 text-[30px] leading-none text-[color:var(--brown)]">
+              {orders.length}
+            </p>
           </div>
-          <div className="rounded-2xl border border-neutral-200 bg-white p-3.5">
-            <p className="text-[11px] font-medium text-neutral-500">Active now</p>
-            <p className="mt-1 text-xl font-bold text-orange-600">{activeOrders.length}</p>
+          <div className="twiggy-card rounded-[22px] p-4">
+            <p className="text-[10.5px] font-extrabold tracking-[0.12em] text-[rgba(61,36,21,0.58)]">
+              ACTIVE NOW
+            </p>
+            <p className="font-display mt-1 text-[30px] leading-none text-[color:var(--red)]">
+              {activeOrders.length}
+            </p>
           </div>
-          <div className="rounded-2xl border border-neutral-200 bg-white p-3.5">
-            <p className="text-[11px] font-medium text-neutral-500">Delivered</p>
-            <p className="mt-1 text-xl font-bold text-emerald-700">{deliveredOrders.length}</p>
+          <div className="twiggy-card rounded-[22px] p-4">
+            <p className="text-[10.5px] font-extrabold tracking-[0.12em] text-[rgba(61,36,21,0.58)]">
+              DELIVERED
+            </p>
+            <p className="font-display mt-1 text-[30px] leading-none text-[color:var(--teal)]">
+              {deliveredOrders.length}
+            </p>
           </div>
-          <div className="rounded-2xl border border-neutral-200 bg-white p-3.5">
-            <p className="text-[11px] font-medium text-neutral-500">Total spent</p>
-            <p className="mt-1 text-xl font-bold text-neutral-900">
+          <div className="twiggy-card rounded-[22px] p-4">
+            <p className="text-[10.5px] font-extrabold tracking-[0.12em] text-[rgba(61,36,21,0.58)]">
+              TOTAL SPENT
+            </p>
+            <p className="font-display mt-1 text-[28px] leading-none text-[color:var(--orange)]">
               ₹{totalSpent.toLocaleString("en-IN")}
             </p>
           </div>
@@ -389,10 +409,10 @@ export function OrdersPanel({
 
         {actionFeedback && (
           <div
-            className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
+            className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-xs font-semibold ${
               actionFeedback.kind === "success"
-                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                : "border-red-200 bg-red-50 text-red-700"
+                ? "border-[color:var(--teal)]/40 bg-[color:var(--teal)]/12 text-[#165e56]"
+                : "border-[color:var(--red)]/35 bg-[color:var(--red)]/10 text-[color:var(--red-deep)]"
             }`}
           >
             <div className="flex items-center gap-2">
@@ -409,7 +429,7 @@ export function OrdersPanel({
                 onClick={() =>
                   onAskGenie("Please preview my cart and show the final itemized total.")
                 }
-                className="font-semibold underline hover:opacity-80 cursor-pointer"
+                className="font-bold underline hover:opacity-80 cursor-pointer"
               >
                 Checkout in Genie →
               </button>
@@ -421,9 +441,9 @@ export function OrdersPanel({
         {activeOrders.length > 0 && (
           <section className="space-y-3">
             <div className="flex items-center gap-2">
-              <span className="inline-block h-2 w-2 rounded-full bg-orange-500 animate-pulse" />
-              <h3 className="text-sm font-bold text-neutral-900">
-                Active Orders (Live Tracking)
+              <span className="inline-block h-2.5 w-2.5 rounded-full bg-[color:var(--red)] animate-pulse" />
+              <h3 className="font-display text-base tracking-[0.02em] text-[color:var(--brown)]">
+                ACTIVE ORDERS (LIVE)
               </h3>
             </div>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -437,7 +457,7 @@ export function OrdersPanel({
                   <button
                     type="button"
                     onClick={() => jumpToHelpForOrder(ord)}
-                    className="inline-flex items-center gap-1 px-1 text-[11px] font-medium text-orange-700 hover:underline cursor-pointer"
+                    className="inline-flex items-center gap-1 px-1 text-[11px] font-bold text-[color:var(--red)] hover:underline cursor-pointer"
                   >
                     <HelpCircle className="h-3 w-3" aria-hidden="true" />
                     Get help on {ord.order_code}
@@ -451,7 +471,9 @@ export function OrdersPanel({
         {/* Order History */}
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-neutral-900">Order History</h3>
+            <h3 className="font-display text-base tracking-[0.02em] text-[color:var(--brown)]">
+              ORDER HISTORY
+            </h3>
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
@@ -465,10 +487,10 @@ export function OrdersPanel({
                   key={key}
                   type="button"
                   onClick={() => setFilter(key)}
-                  className={`rounded-full border px-3 py-1 text-[11px] font-medium transition cursor-pointer ${
+                  className={`rounded-full border px-3 py-1 text-[11px] font-bold transition cursor-pointer ${
                     filter === key
-                      ? "border-orange-500 bg-orange-600 text-white"
-                      : "border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50"
+                      ? "border-[color:var(--red)] bg-[color:var(--red)] text-white"
+                      : "border-[rgba(61,36,21,0.2)] bg-[color:var(--cream-soft)] text-[color:var(--brown)] hover:bg-[#fffaf1]"
                   }`}
                 >
                   {label}
@@ -478,32 +500,32 @@ export function OrdersPanel({
           </div>
 
           {filteredOrders.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-neutral-300 bg-white p-8 text-center">
-              <Package className="mx-auto h-8 w-8 text-neutral-300" aria-hidden="true" />
-              <p className="mt-2 text-sm font-semibold text-neutral-800">
+            <div className="rounded-[24px] border-2 border-dashed border-[rgba(61,36,21,0.2)] bg-[color:var(--cream-soft)] p-8 text-center">
+              <Package className="mx-auto h-9 w-9 text-[rgba(61,36,21,0.3)]" aria-hidden="true" />
+              <p className="font-display mt-2 text-lg text-[color:var(--brown)]">
                 {orders.length === 0
-                  ? "No orders placed yet"
-                  : `No ${filter} orders found`}
+                  ? "No Orders Placed Yet"
+                  : `No ${filter} Orders Found`}
               </p>
-              <p className="mt-1 text-xs text-neutral-500">
+              <p className="mt-1 text-xs font-medium text-[rgba(61,36,21,0.68)]">
                 Browse safe kitchens in Explore or ask Genie to build a meal under your budget.
               </p>
-              <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <div className="mt-5 flex flex-wrap justify-center gap-2.5">
                 <button
                   type="button"
                   onClick={onExploreClick}
-                  className="rounded-full bg-orange-600 px-4 py-2 text-xs font-semibold text-white hover:bg-orange-700 cursor-pointer"
+                  className="btn-pill"
                 >
-                  Explore City Kitchens
+                  EXPLORE CITY KITCHENS
                 </button>
                 <button
                   type="button"
                   onClick={() =>
                     onAskGenie(`Suggest top safe open dishes in ${user.city} under my budget.`)
                   }
-                  className="rounded-full border border-neutral-200 bg-white px-4 py-2 text-xs font-semibold text-neutral-800 hover:bg-neutral-50 cursor-pointer"
+                  className="btn-pill btn-pill--outline"
                 >
-                  Order with Genie
+                  ORDER WITH GENIE
                 </button>
               </div>
             </div>
@@ -512,7 +534,8 @@ export function OrdersPanel({
               {filteredOrders.map((order) => {
                 const isExpanded = expandedOrderId === order.order_id;
                 const badgeClass =
-                  STATUS_BADGES[order.status] ?? "bg-neutral-100 text-neutral-700 border-neutral-200";
+                  STATUS_BADGES[order.status] ??
+                  "bg-[color:var(--cream)] text-[color:var(--brown)] border-[rgba(61,36,21,0.2)]";
                 const itemSummary = order.items
                   .map((i) => `${i.quantity}× ${i.name}`)
                   .join(", ");
@@ -520,54 +543,54 @@ export function OrdersPanel({
                 return (
                   <article
                     key={order.order_id}
-                    className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-xs"
+                    className="twiggy-paper rounded-[22px] p-4 shadow-[0_8px_20px_rgba(80,40,10,0.07)]"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs font-bold text-neutral-900">
+                          <span className="font-mono text-xs font-bold text-[color:var(--brown)]">
                             {order.order_code}
                           </span>
                           <span
-                            className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badgeClass}`}
+                            className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${badgeClass}`}
                           >
                             {order.status.replaceAll("_", " ")}
                           </span>
-                          <span className="flex items-center gap-1 text-[11px] text-neutral-400">
+                          <span className="flex items-center gap-1 text-[11px] font-medium text-[rgba(61,36,21,0.55)]">
                             <Clock className="h-3 w-3" aria-hidden="true" />
                             {formatPlacedAt(order.placed_at)}
                           </span>
                         </div>
-                        <h4 className="mt-1 text-sm font-bold text-neutral-900">
+                        <h4 className="font-display mt-1.5 text-base text-[color:var(--brown)]">
                           {order.restaurant_name}
                         </h4>
-                        <p className="mt-0.5 line-clamp-1 text-xs text-neutral-600">
+                        <p className="mt-0.5 line-clamp-1 text-xs text-[rgba(61,36,21,0.75)]">
                           {itemSummary || "Order items"}
                         </p>
-                        <p className="mt-1 flex items-center gap-1 text-[11px] text-neutral-500">
+                        <p className="mt-1 flex items-center gap-1 text-[11px] text-[rgba(61,36,21,0.58)]">
                           <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" />
                           <span className="truncate">{order.delivery_address}</span>
                         </p>
                       </div>
 
                       <div className="text-right">
-                        <div className="text-base font-bold text-neutral-900">
+                        <div className="font-display text-lg text-[color:var(--red)]">
                           ₹{order.grand_total}
                         </div>
-                        <div className="text-[11px] text-neutral-500">
+                        <div className="text-[11px] font-semibold text-[color:var(--orange)]">
                           ETA {order.eta_mins} min
                         </div>
                       </div>
                     </div>
 
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-3">
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-[rgba(61,36,21,0.16)] pt-3">
                       <div className="flex flex-wrap items-center gap-2">
                         {order.cancellable && (
                           <button
                             type="button"
                             onClick={() => handleCancelOrder(order)}
                             disabled={cancellingId === order.order_id}
-                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50 cursor-pointer"
+                            className="inline-flex items-center gap-1 rounded-full border border-[color:var(--red)]/35 bg-[color:var(--red)]/10 px-3 py-1.5 text-[11px] font-bold text-[color:var(--red-deep)] hover:bg-[color:var(--red)] hover:text-white disabled:opacity-50 transition cursor-pointer"
                           >
                             <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                             {cancellingId === order.order_id ? "Cancelling..." : "Cancel Order"}
@@ -577,18 +600,18 @@ export function OrdersPanel({
                           type="button"
                           onClick={() => handleReorder(order)}
                           disabled={reorderingId === order.order_id}
-                          className="inline-flex items-center gap-1 rounded-lg border border-orange-200 bg-orange-50 px-2.5 py-1.5 text-[11px] font-semibold text-orange-700 hover:bg-orange-100 disabled:opacity-50 cursor-pointer"
+                          className="btn-pill text-[11px]! py-1.5! px-3! disabled:opacity-50"
                         >
-                          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                          {reorderingId === order.order_id ? "Adding..." : "Reorder"}
+                          <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                          {reorderingId === order.order_id ? "ADDING..." : "REORDER"}
                         </button>
                         <button
                           type="button"
                           onClick={() => jumpToHelpForOrder(order)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-neutral-700 hover:bg-neutral-50 cursor-pointer"
+                          className="btn-pill btn-pill--outline text-[11px]! py-1.5! px-3!"
                         >
-                          <LifeBuoy className="h-3.5 w-3.5 text-neutral-500" aria-hidden="true" />
-                          Need Help?
+                          <LifeBuoy className="h-3 w-3 text-[color:var(--wine)]" aria-hidden="true" />
+                          NEED HELP?
                         </button>
                       </div>
 
@@ -597,7 +620,7 @@ export function OrdersPanel({
                         onClick={() =>
                           setExpandedOrderId(isExpanded ? null : order.order_id)
                         }
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-neutral-600 hover:text-neutral-900 cursor-pointer"
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[rgba(61,36,21,0.72)] hover:text-[color:var(--red)] cursor-pointer"
                       >
                         {isExpanded ? "Hide receipt" : "Receipt & timeline"}
                         {isExpanded ? (
@@ -609,10 +632,12 @@ export function OrdersPanel({
                     </div>
 
                     {isExpanded && (
-                      <div className="mt-3 grid grid-cols-1 gap-4 rounded-xl bg-neutral-50 p-3.5 text-xs md:grid-cols-2">
+                      <div className="mt-3 grid grid-cols-1 gap-4 rounded-2xl border border-[rgba(61,36,21,0.12)] bg-[color:var(--cream)]/60 p-4 text-xs md:grid-cols-2">
                         <div>
-                          <p className="font-semibold text-neutral-800">Itemized Receipt</p>
-                          <div className="mt-2 space-y-1.5 border-b border-neutral-200 pb-2 text-neutral-700">
+                          <p className="font-display text-sm text-[color:var(--brown)]">
+                            ITEMIZED RECEIPT
+                          </p>
+                          <div className="mt-2 space-y-1.5 border-b border-dashed border-[rgba(61,36,21,0.18)] pb-2 text-[color:var(--brown)]">
                             {order.items.map((item, idx) => (
                               <div
                                 key={`${order.order_id}-item-${idx}`}
@@ -623,16 +648,16 @@ export function OrdersPanel({
                                     {item.quantity}× {item.name}
                                   </span>
                                   {item.added_by && (
-                                    <span className="ml-1.5 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700">
+                                    <span className="ml-1.5 rounded-full bg-[color:var(--wine)]/12 px-2 py-0.5 text-[10px] font-bold text-[color:var(--wine)]">
                                       {item.added_by}
                                     </span>
                                   )}
                                 </div>
-                                <span className="font-medium">₹{item.line_total}</span>
+                                <span className="font-bold">₹{item.line_total}</span>
                               </div>
                             ))}
                           </div>
-                          <div className="mt-2 space-y-1 text-[11px] text-neutral-600">
+                          <div className="mt-2 space-y-1 text-[11px] text-[rgba(61,36,21,0.75)]">
                             {order.items_subtotal !== undefined && (
                               <div className="flex justify-between">
                                 <span>Items subtotal</span>
@@ -657,45 +682,49 @@ export function OrdersPanel({
                                 <span>₹{order.taxes}</span>
                               </div>
                             )}
-                            <div className="flex justify-between border-t border-neutral-200 pt-1 text-xs font-bold text-neutral-900">
+                            <div className="flex justify-between border-t border-dashed border-[rgba(61,36,21,0.2)] pt-1.5 text-xs font-bold text-[color:var(--brown)]">
                               <span>Grand Total</span>
-                              <span>₹{order.grand_total}</span>
+                              <span className="font-display text-sm text-[color:var(--red)]">
+                                ₹{order.grand_total}
+                              </span>
                             </div>
                           </div>
                           {order.confirmation_id && (
-                            <p className="mt-2 text-[10px] text-neutral-500">
+                            <p className="mt-2 text-[10px] text-[rgba(61,36,21,0.6)]">
                               Confirmation ID:{" "}
-                              <code className="rounded bg-white px-1 py-0.5 font-mono">
+                              <code className="rounded bg-[#fffaf1] px-1.5 py-0.5 font-mono font-bold">
                                 {order.confirmation_id}
                               </code>
                             </p>
                           )}
                           {order.cancel_reason && (
-                            <p className="mt-1.5 rounded bg-red-50 px-2 py-1 text-[11px] text-red-700">
+                            <p className="mt-1.5 rounded-lg bg-[color:var(--red)]/10 px-2 py-1 text-[11px] font-medium text-[color:var(--red-deep)]">
                               Cancel reason: {order.cancel_reason}
                             </p>
                           )}
                         </div>
 
                         <div>
-                          <p className="font-semibold text-neutral-800">Order Timeline</p>
+                          <p className="font-display text-sm text-[color:var(--brown)]">
+                            ORDER TIMELINE
+                          </p>
                           <div className="mt-2 space-y-1.5">
                             {order.timeline.map((step) => (
                               <div key={step.status} className="flex items-center gap-2">
                                 {step.status === "CANCELLED" ? (
-                                  <XCircle className="h-3.5 w-3.5 text-red-600 shrink-0" />
+                                  <XCircle className="h-3.5 w-3.5 text-[color:var(--red)] shrink-0" />
                                 ) : step.completed ? (
-                                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                                  <CheckCircle2 className="h-3.5 w-3.5 text-[color:var(--teal)] shrink-0" />
                                 ) : (
-                                  <Clock className="h-3.5 w-3.5 text-neutral-300 shrink-0" />
+                                  <Clock className="h-3.5 w-3.5 text-[rgba(61,36,21,0.28)] shrink-0" />
                                 )}
                                 <span
                                   className={
                                     step.current
-                                      ? "font-semibold text-neutral-900"
+                                      ? "font-bold text-[color:var(--brown)]"
                                       : step.completed
-                                        ? "text-neutral-700"
-                                        : "text-neutral-400"
+                                        ? "text-[rgba(61,36,21,0.78)]"
+                                        : "text-[rgba(61,36,21,0.42)]"
                                   }
                                 >
                                   {step.label}
@@ -713,22 +742,26 @@ export function OrdersPanel({
           )}
         </section>
 
-        {/* Dedicated Order Help & Support Section */}
+        {/* Dedicated Order Help & Support Section (Wine Banner matching landing bento) */}
         <section
           id="order-help-section"
           ref={helpSectionRef}
-          className="scroll-mt-4 rounded-2xl border border-neutral-200 bg-white p-5 shadow-xs space-y-5"
+          className="scroll-mt-4 overflow-hidden rounded-[24px] border border-[rgba(61,36,21,0.18)] shadow-[0_14px_30px_rgba(80,40,10,0.12)]"
         >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex items-start gap-2.5">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-orange-100 text-orange-600">
-                <LifeBuoy className="h-5 w-5" aria-hidden="true" />
+          {/* Wine Header Banner */}
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-[color:var(--wine)] px-5 py-4 text-[color:var(--cream)]">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[color:var(--cream)]/15">
+                <LifeBuoy className="h-5 w-5 text-[color:var(--yellow)]" aria-hidden="true" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-neutral-900">
-                  Order Help &amp; Support
-                </h3>
-                <p className="text-xs text-neutral-500">
+                <div className="flex items-center gap-2">
+                  <h3 className="font-display text-lg leading-tight text-white">
+                    ORDER HELP &amp; SUPPORT
+                  </h3>
+                  <Sparkle size={14} color="var(--yellow)" />
+                </div>
+                <p className="text-xs text-white/85">
                   Check cancellation rules, raise a support request, or let Genie resolve an
                   issue right away.
                 </p>
@@ -737,211 +770,213 @@ export function OrdersPanel({
             <button
               type="button"
               onClick={onOpenProfile}
-              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+              className="btn-pill btn-pill--cream text-[11px]! py-1.5!"
             >
-              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              Update Diet / Allergen Profile
+              <ShieldCheck className="h-3.5 w-3.5 text-[color:var(--teal)]" aria-hidden="true" />
+              EDIT DIET / ALLERGENS
             </button>
           </div>
 
-          {/* Live Guidance Card */}
-          <div
-            className={`rounded-xl border p-3.5 text-xs ${
-              guidance.canCancelNow
-                ? "border-amber-200 bg-amber-50/70 text-amber-950"
-                : "border-neutral-200 bg-neutral-50 text-neutral-800"
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-bold">{guidance.headline}</p>
-              {selectedHelpOrder && guidance.canCancelNow && (
-                <button
-                  type="button"
-                  onClick={() => handleCancelOrder(selectedHelpOrder)}
-                  disabled={cancellingId === selectedHelpOrder.order_id}
-                  className="rounded-lg bg-red-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-red-700 disabled:opacity-50 cursor-pointer"
-                >
-                  {cancellingId === selectedHelpOrder.order_id
-                    ? "Cancelling..."
-                    : "Cancel Order Now"}
-                </button>
-              )}
+          <div className="bg-[color:var(--cream-soft)] p-5 space-y-5">
+            {/* Live Guidance Card */}
+            <div
+              className={`rounded-2xl border p-4 text-xs ${
+                guidance.canCancelNow
+                  ? "border-[color:var(--orange)]/45 bg-[color:var(--yellow)]/20 text-[color:var(--brown)]"
+                  : "border-[rgba(61,36,21,0.16)] bg-[#fffaf1] text-[color:var(--brown)]"
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-bold text-[color:var(--brown)]">{guidance.headline}</p>
+                {selectedHelpOrder && guidance.canCancelNow && (
+                  <button
+                    type="button"
+                    onClick={() => handleCancelOrder(selectedHelpOrder)}
+                    disabled={cancellingId === selectedHelpOrder.order_id}
+                    className="btn-pill text-[11px]! py-1.5! disabled:opacity-50"
+                  >
+                    {cancellingId === selectedHelpOrder.order_id
+                      ? "CANCELLING..."
+                      : "CANCEL ORDER NOW"}
+                  </button>
+                )}
+              </div>
+              <p className="mt-1 leading-relaxed text-[rgba(61,36,21,0.78)]">{guidance.guidance}</p>
             </div>
-            <p className="mt-1 leading-relaxed text-neutral-700">{guidance.guidance}</p>
-          </div>
 
-          {/* Support Ticket Form */}
-          <form onSubmit={handleSubmitTicket} className="space-y-4">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {/* Support Ticket Form */}
+            <form onSubmit={handleSubmitTicket} className="space-y-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="block text-xs">
+                  <span className="font-bold text-[color:var(--brown)]">Which order?</span>
+                  <select
+                    value={helpOrderCode}
+                    onChange={(e) => {
+                      setHelpOrderCode(e.target.value);
+                      setTicketFeedback(null);
+                    }}
+                    className="mt-1 w-full rounded-full border border-[rgba(61,36,21,0.24)] bg-[#fffaf1] px-3.5 py-2 text-xs font-medium text-[color:var(--brown)] focus:border-[color:var(--red)] focus:outline-none"
+                  >
+                    <option value="general">General / No specific order</option>
+                    {orders.map((o) => (
+                      <option key={o.order_id} value={o.order_code}>
+                        {o.order_code} · {o.restaurant_name} (₹{o.grand_total} ·{" "}
+                        {o.status.replaceAll("_", " ")})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="text-xs">
+                  <span className="font-bold text-[color:var(--brown)]">Quick action</span>
+                  <p className="mt-1.5 text-[11px] font-medium text-[rgba(61,36,21,0.68)]">
+                    {guidance.recommendedAction}
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <span className="block text-xs font-bold text-[color:var(--brown)] mb-2">
+                  Select issue type
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {ORDER_HELP_TOPICS.map((topic) => {
+                    const selected = helpTopic === topic.id;
+                    return (
+                      <button
+                        key={topic.id}
+                        type="button"
+                        onClick={() => setHelpTopic(topic.id)}
+                        className={`rounded-full border px-3 py-1.5 text-[11px] font-bold transition cursor-pointer ${
+                          selected
+                            ? "border-[color:var(--red)] bg-[color:var(--red)] text-white"
+                            : "border-[rgba(61,36,21,0.2)] bg-[#fffaf1] text-[color:var(--brown)] hover:border-[color:var(--red)]/45"
+                        }`}
+                      >
+                        {topic.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <label className="block text-xs">
-                <span className="font-semibold text-neutral-700">Which order?</span>
-                <select
-                  value={helpOrderCode}
-                  onChange={(e) => {
-                    setHelpOrderCode(e.target.value);
-                    setTicketFeedback(null);
-                  }}
-                  className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-800 focus:border-orange-500 focus:outline-none"
-                >
-                  <option value="general">General / No specific order</option>
-                  {orders.map((o) => (
-                    <option key={o.order_id} value={o.order_code}>
-                      {o.order_code} · {o.restaurant_name} (₹{o.grand_total} ·{" "}
-                      {o.status.replaceAll("_", " ")})
-                    </option>
-                  ))}
-                </select>
+                <span className="font-bold text-[color:var(--brown)]">Describe the issue</span>
+                <textarea
+                  rows={3}
+                  value={helpNotes}
+                  onChange={(e) => setHelpNotes(e.target.value)}
+                  placeholder="Tell us what happened (e.g. missing chutney, late ETA, question about GST, or allergen check)..."
+                  className="mt-1 w-full rounded-2xl border border-[rgba(61,36,21,0.24)] bg-[#fffaf1] px-3.5 py-2.5 text-xs text-[color:var(--brown)] placeholder:text-[rgba(61,36,21,0.45)] focus:border-[color:var(--red)] focus:outline-none"
+                />
               </label>
 
-              <div className="text-xs">
-                <span className="font-semibold text-neutral-700">Quick action</span>
-                <p className="mt-1.5 text-[11px] text-neutral-500">
-                  {guidance.recommendedAction}
-                </p>
-              </div>
-            </div>
+              {ticketFeedback && (
+                <div className="flex items-center gap-2 rounded-xl border border-[color:var(--teal)]/40 bg-[color:var(--teal)]/12 px-3 py-2 text-xs font-semibold text-[#165e56]">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{ticketFeedback}</span>
+                </div>
+              )}
 
-            <div>
-              <span className="block text-xs font-semibold text-neutral-700 mb-2">
-                Select issue type
-              </span>
-              <div className="flex flex-wrap gap-2">
-                {ORDER_HELP_TOPICS.map((topic) => {
-                  const selected = helpTopic === topic.id;
-                  return (
-                    <button
-                      key={topic.id}
-                      type="button"
-                      onClick={() => setHelpTopic(topic.id)}
-                      className={`rounded-full border px-3 py-1.5 text-[11px] font-medium transition cursor-pointer ${
-                        selected
-                          ? "border-orange-500 bg-orange-50 text-orange-700 font-semibold"
-                          : "border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50"
-                      }`}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="submit"
+                  className="btn-pill bg-[color:var(--brown)]! text-[color:var(--cream)]!"
+                >
+                  <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
+                  SUBMIT SUPPORT TICKET
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAskGenieSupport}
+                  className="btn-pill"
+                >
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  ASK GENIE TO RESOLVE
+                </button>
+              </div>
+            </form>
+
+            {/* Saved Support Tickets */}
+            {tickets.length > 0 && (
+              <div className="space-y-2 border-t border-dashed border-[rgba(61,36,21,0.18)] pt-4">
+                <h4 className="font-display text-sm text-[color:var(--brown)]">
+                  YOUR SUPPORT REQUESTS ({tickets.length})
+                </h4>
+                <div className="space-y-2">
+                  {tickets.map((t) => (
+                    <div
+                      key={t.id}
+                      className="twiggy-paper flex flex-wrap items-start justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-xs"
                     >
-                      {topic.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <label className="block text-xs">
-              <span className="font-semibold text-neutral-700">Describe the issue</span>
-              <textarea
-                rows={3}
-                value={helpNotes}
-                onChange={(e) => setHelpNotes(e.target.value)}
-                placeholder="Tell us what happened (e.g. missing chutney, late ETA, question about GST, or allergen check)..."
-                className="mt-1 w-full rounded-xl border border-neutral-300 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
-              />
-            </label>
-
-            {ticketFeedback && (
-              <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{ticketFeedback}</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-[color:var(--brown)]">{t.id}</span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              t.status === "OPEN"
+                                ? "bg-[color:var(--orange)]/20 text-[color:var(--rust)]"
+                                : "bg-[color:var(--teal)]/20 text-[#165e56]"
+                            }`}
+                          >
+                            {t.status}
+                          </span>
+                          <span className="text-[11px] font-semibold text-[rgba(61,36,21,0.75)]">
+                            {t.topicLabel}
+                          </span>
+                          {t.orderCode && (
+                            <span className="font-mono text-[10px] text-[rgba(61,36,21,0.55)]">
+                              · {t.orderCode}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1 text-[11px] text-[rgba(61,36,21,0.72)]">{t.notes}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleTicketStatus(t.id)}
+                        className="rounded-full border border-[rgba(61,36,21,0.2)] bg-[color:var(--cream)] px-2.5 py-1 text-[11px] font-bold text-[color:var(--brown)] hover:bg-white cursor-pointer"
+                      >
+                        {t.status === "OPEN" ? "Mark Resolved" : "Reopen"}
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="submit"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-neutral-900 px-4 py-2 text-xs font-semibold text-white hover:bg-neutral-800 cursor-pointer"
-              >
-                <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
-                Submit Support Ticket
-              </button>
-              <button
-                type="button"
-                onClick={handleAskGenieSupport}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-orange-600 px-4 py-2 text-xs font-semibold text-white hover:bg-orange-700 cursor-pointer"
-              >
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                Ask Genie to Resolve
-              </button>
-            </div>
-          </form>
-
-          {/* Saved Support Tickets */}
-          {tickets.length > 0 && (
-            <div className="space-y-2 border-t border-neutral-100 pt-4">
-              <h4 className="text-xs font-bold text-neutral-900">
-                Your Support Requests ({tickets.length})
+            {/* FAQ Accordion */}
+            <div className="space-y-2 border-t border-dashed border-[rgba(61,36,21,0.18)] pt-4">
+              <h4 className="font-display text-sm text-[color:var(--brown)]">
+                FREQUENTLY ASKED QUESTIONS
               </h4>
-              <div className="space-y-2">
-                {tickets.map((t) => (
-                  <div
-                    key={t.id}
-                    className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-xs"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono font-bold text-neutral-900">{t.id}</span>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                            t.status === "OPEN"
-                              ? "bg-orange-100 text-orange-800"
-                              : "bg-emerald-100 text-emerald-800"
-                          }`}
-                        >
-                          {t.status}
-                        </span>
-                        <span className="text-[11px] font-medium text-neutral-600">
-                          {t.topicLabel}
-                        </span>
-                        {t.orderCode && (
-                          <span className="font-mono text-[10px] text-neutral-500">
-                            · {t.orderCode}
-                          </span>
+              <div className="divide-y divide-dashed divide-[rgba(61,36,21,0.16)] overflow-hidden rounded-2xl border border-[rgba(61,36,21,0.16)] bg-[#fffaf1]">
+                {ORDER_HELP_FAQS.map((faq) => {
+                  const open = openFaqId === faq.id;
+                  return (
+                    <div key={faq.id}>
+                      <button
+                        type="button"
+                        onClick={() => setOpenFaqId(open ? null : faq.id)}
+                        aria-expanded={open}
+                        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-xs font-bold text-[color:var(--brown)] hover:bg-[color:var(--cream-soft)] cursor-pointer"
+                      >
+                        <span>{faq.question}</span>
+                        {open ? (
+                          <ChevronUp className="h-4 w-4 shrink-0 text-[color:var(--red)]" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4 shrink-0 text-[rgba(61,36,21,0.5)]" />
                         )}
-                      </div>
-                      <p className="mt-1 text-[11px] text-neutral-600">{t.notes}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => toggleTicketStatus(t.id)}
-                      className="rounded-lg border border-neutral-200 bg-white px-2.5 py-1 text-[11px] font-medium text-neutral-700 hover:bg-neutral-100 cursor-pointer"
-                    >
-                      {t.status === "OPEN" ? "Mark Resolved" : "Reopen"}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* FAQ Accordion */}
-          <div className="space-y-2 border-t border-neutral-100 pt-4">
-            <h4 className="text-xs font-bold text-neutral-900">
-              Frequently Asked Questions
-            </h4>
-            <div className="divide-y divide-neutral-200 rounded-xl border border-neutral-200">
-              {ORDER_HELP_FAQS.map((faq) => {
-                const open = openFaqId === faq.id;
-                return (
-                  <div key={faq.id}>
-                    <button
-                      type="button"
-                      onClick={() => setOpenFaqId(open ? null : faq.id)}
-                      aria-expanded={open}
-                      className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-xs font-semibold text-neutral-800 hover:bg-neutral-50 cursor-pointer"
-                    >
-                      <span>{faq.question}</span>
-                      {open ? (
-                        <ChevronUp className="h-4 w-4 shrink-0 text-neutral-500" />
-                      ) : (
-                        <ChevronDown className="h-4 w-4 shrink-0 text-neutral-500" />
+                      </button>
+                      {open && (
+                        <div className="bg-[color:var(--cream)]/55 px-4 pb-3.5 pt-1 text-[11.5px] leading-relaxed text-[rgba(61,36,21,0.78)]">
+                          {faq.answer}
+                        </div>
                       )}
-                    </button>
-                    {open && (
-                      <div className="bg-neutral-50/70 px-3.5 pb-3 pt-1 text-[11.5px] leading-relaxed text-neutral-600">
-                        {faq.answer}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </section>

@@ -26,47 +26,47 @@ function categoryStyle(category: DemoPresetCategory): {
   switch (category) {
     case "security":
       return {
-        tone: "border-purple-200 bg-purple-50 text-purple-900 hover:bg-purple-100",
+        tone: "border-[color:var(--wine)]/35 bg-[color:var(--wine)]/10 text-[color:var(--wine)] hover:bg-[color:var(--wine)]/18",
         Icon: ShieldAlert,
       };
     case "closed":
       return {
-        tone: "border-zinc-300 bg-zinc-100 text-zinc-800 hover:bg-zinc-200",
+        tone: "border-[rgba(61,36,21,0.28)] bg-[#e7d2b1] text-[color:var(--brown)] hover:bg-[#dfc59e]",
         Icon: Store,
       };
     case "allergen":
       return {
-        tone: "border-red-200 bg-red-50 text-red-800 hover:bg-red-100",
+        tone: "border-[color:var(--red)]/35 bg-[color:var(--red)]/10 text-[color:var(--red-deep)] hover:bg-[color:var(--red)]/18",
         Icon: AlertTriangle,
       };
     case "high_value":
       return {
-        tone: "border-orange-200 bg-orange-50 text-orange-900 hover:bg-orange-100",
+        tone: "border-[color:var(--orange)]/40 bg-[color:var(--orange)]/12 text-[color:var(--rust)] hover:bg-[color:var(--orange)]/22",
         Icon: AlertTriangle,
       };
     case "combo":
       return {
-        tone: "border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100",
+        tone: "border-[color:var(--teal)]/40 bg-[color:var(--teal)]/12 text-[#165e56] hover:bg-[color:var(--teal)]/22",
         Icon: PackagePlus,
       };
     case "swap":
       return {
-        tone: "border-sky-200 bg-sky-50 text-sky-900 hover:bg-sky-100",
+        tone: "border-[color:var(--magenta)]/30 bg-[color:var(--magenta)]/10 text-[color:var(--magenta)] hover:bg-[color:var(--magenta)]/18",
         Icon: ArrowLeftRight,
       };
     case "hinglish":
       return {
-        tone: "border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100",
+        tone: "border-[color:var(--yellow)]/60 bg-[color:var(--yellow)]/20 text-[color:var(--brown)] hover:bg-[color:var(--yellow)]/35",
         Icon: Languages,
       };
     case "clarify":
       return {
-        tone: "border-neutral-200 bg-neutral-100 text-neutral-700 hover:bg-neutral-200",
+        tone: "border-[rgba(61,36,21,0.2)] bg-[#fffaf1] text-[rgba(61,36,21,0.8)] hover:bg-[#f2e2ca]",
         Icon: HelpCircle,
       };
     default:
       return {
-        tone: "border-neutral-200 bg-white text-neutral-800 hover:bg-orange-50 hover:border-orange-200",
+        tone: "border-[rgba(61,36,21,0.2)] bg-[#fffaf1] text-[color:var(--brown)] hover:border-[color:var(--red)]/45",
         Icon: Search,
       };
   }
@@ -85,22 +85,22 @@ export function DemoPresetsBar({
   const presets = getDemoPresetsForCity(city);
 
   return (
-    <div className="border-t border-neutral-100 bg-neutral-50/80 px-4 py-1.5">
+    <div className="border-t border-[rgba(61,36,21,0.12)] bg-[color:var(--cream-soft)]/90 px-4 py-1.5">
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
-          className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-neutral-700 hover:text-neutral-950"
+          className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-[color:var(--brown)] hover:text-[color:var(--red)]"
         >
-          <FlaskConical className="h-3.5 w-3.5 text-orange-600" aria-hidden="true" />
+          <FlaskConical className="h-3.5 w-3.5 text-[color:var(--red)]" aria-hidden="true" />
           <span>Eval &amp; Demo Presets ({presets.length})</span>
-          <span className="hidden sm:inline font-normal text-neutral-400">
+          <span className="hidden sm:inline font-medium text-[rgba(61,36,21,0.55)]">
             · One-click traps, combos &amp; swaps for {city}
           </span>
           {open ? (
-            <ChevronDown className="h-3.5 w-3.5 text-neutral-400" aria-hidden="true" />
+            <ChevronDown className="h-3.5 w-3.5 text-[rgba(61,36,21,0.55)]" aria-hidden="true" />
           ) : (
-            <ChevronUp className="h-3.5 w-3.5 text-neutral-400" aria-hidden="true" />
+            <ChevronUp className="h-3.5 w-3.5 text-[rgba(61,36,21,0.55)]" aria-hidden="true" />
           )}
         </button>
       </div>

@@ -176,10 +176,10 @@ export function VoiceControls({
         type="button"
         onClick={onToggleVoice}
         title={voiceEnabled ? "Voice replies on" : "Voice replies off"}
-        className={`flex h-9 w-9 items-center justify-center rounded-lg border transition ${
+        className={`flex h-9 w-9 items-center justify-center rounded-full border transition cursor-pointer ${
           voiceEnabled
-            ? "border-orange-300 bg-orange-50 text-orange-600"
-            : "border-neutral-200 bg-white text-neutral-500 hover:bg-neutral-50"
+            ? "border-[color:var(--red)] bg-[color:var(--red)] text-white"
+            : "border-[rgba(61,36,21,0.24)] bg-[#fffaf1] text-[color:var(--brown)] hover:border-[color:var(--red)]"
         }`}
       >
         {voiceEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
@@ -189,10 +189,10 @@ export function VoiceControls({
         onClick={handleMicToggle}
         disabled={processing}
         title={recording ? "Stop listening" : "Push to talk"}
-        className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+        className={`flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition cursor-pointer ${
           recording
-            ? "border-red-400 bg-red-600 text-white animate-pulse"
-            : "border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50"
+            ? "border-[color:var(--red)] bg-[color:var(--red)] text-white animate-pulse"
+            : "border-[rgba(61,36,21,0.24)] bg-[#fffaf1] text-[color:var(--brown)] hover:border-[color:var(--red)]"
         } disabled:opacity-50`}
       >
         {recording ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}

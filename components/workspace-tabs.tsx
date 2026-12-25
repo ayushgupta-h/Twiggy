@@ -30,11 +30,11 @@ export function WorkspaceTabs({
   ];
 
   return (
-    <div className="shrink-0 border-b border-neutral-200 bg-white px-4">
+    <div className="shrink-0 border-b border-[rgba(61,36,21,0.16)] bg-[color:var(--cream-soft)] px-4">
       <nav
         role="tablist"
         aria-label="Workspace views"
-        className="mx-auto flex h-11 max-w-4xl items-stretch justify-center gap-6 sm:justify-start sm:gap-10"
+        className="mx-auto flex h-12 max-w-4xl items-stretch justify-center gap-6 sm:justify-start sm:gap-10"
       >
         {tabs.map((tab) => {
           const Icon = tab.icon;
@@ -48,24 +48,26 @@ export function WorkspaceTabs({
               onClick={() => onTabChange(tab.id)}
               className={`relative flex items-center gap-2 px-1 text-sm transition-colors cursor-pointer whitespace-nowrap ${
                 isActive
-                  ? "font-semibold text-orange-600"
-                  : "font-medium text-neutral-600 hover:text-neutral-900"
+                  ? "font-bold text-[color:var(--red)]"
+                  : "font-semibold text-[rgba(61,36,21,0.68)] hover:text-[color:var(--brown)]"
               }`}
             >
               <Icon
-                className={`h-4 w-4 ${isActive ? "text-orange-600" : "text-neutral-500"}`}
+                className={`h-4 w-4 ${
+                  isActive ? "text-[color:var(--red)]" : "text-[rgba(61,36,21,0.58)]"
+                }`}
                 aria-hidden="true"
               />
               <span>{tab.label}</span>
               {tab.badge !== undefined && (
-                <span className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-orange-600 px-1 text-[10px] font-bold text-white">
+                <span className="ml-0.5 inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-[color:var(--red)] px-1 text-[10px] font-extrabold text-[color:var(--cream)] shadow-xs">
                   {tab.badge}
                 </span>
               )}
               {isActive && (
                 <span
                   aria-hidden="true"
-                  className="absolute inset-x-0 bottom-0 h-[3px] rounded-full bg-orange-600"
+                  className="absolute inset-x-0 bottom-0 h-[3px] rounded-full bg-[color:var(--red)]"
                 />
               )}
             </button>

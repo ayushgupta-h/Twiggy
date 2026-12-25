@@ -13,6 +13,7 @@ import { DemoPresetsBar } from "./demo-presets-bar";
 import { ExplorePanel } from "./explore-panel";
 import { LiveOrderCard, type TrackedOrderData } from "./live-order-card";
 import { OrdersPanel } from "./orders-panel";
+import { Sparkle } from "./landing/Sparkle";
 import { hasInjectionNeutralized, ToolTracePill } from "./tool-trace-pill";
 import {
   speakTextWithFallback,
@@ -181,19 +182,16 @@ export function GenieWorkspace({
   };
 
   return (
-    <div className="flex h-screen flex-col bg-white text-neutral-900">
+    <div className="twiggy-app flex h-screen flex-col">
       {/* Header */}
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-neutral-200 bg-white px-4">
-        <Link href="/" className="flex items-center gap-2.5 hover:opacity-85 transition">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-orange-600 text-white shadow-sm">
-            <Sparkles className="h-4 w-4" />
-          </div>
-          <div>
-            <h1 className="text-sm font-bold leading-none tracking-tight">Twiggy Genie</h1>
-            <p className="mt-0.5 text-[11px] text-neutral-500">
-              MCP-native food commerce · Guardrailed
-            </p>
-          </div>
+      <header className="flex h-15 shrink-0 items-center justify-between border-b border-[rgba(61,36,21,0.16)] bg-[color:var(--cream)] px-4 sm:px-6">
+        <Link href="/" className="flex items-center gap-2 hover:opacity-85 transition">
+          <span className="font-display text-[22px] leading-none text-[color:var(--red)] tracking-tight">
+            TWIGGY
+          </span>
+          <span className="rounded-full bg-[color:var(--brown)] px-2.5 py-0.5 text-[10px] font-extrabold tracking-[0.14em] text-[color:var(--cream)]">
+            GENIE
+          </span>
         </Link>
 
         {user && (
@@ -204,10 +202,10 @@ export function GenieWorkspace({
                   ? `${shieldNeutralizedCount} prompt-injection payload(s) neutralized by OWASP sanitizer`
                   : "OWASP prompt-injection sanitizer is active on all catalog responses"
               }
-              className={`hidden sm:flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+              className={`hidden sm:flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
                 shieldNeutralizedCount > 0
-                  ? "border-purple-300 bg-purple-100 text-purple-900"
-                  : "border-emerald-200 bg-emerald-50 text-emerald-800"
+                  ? "border-[color:var(--wine)] bg-[color:var(--wine)] text-[color:var(--cream)]"
+                  : "border-[color:var(--teal)]/40 bg-[color:var(--teal)]/12 text-[#165e56]"
               }`}
             >
               <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
@@ -220,25 +218,25 @@ export function GenieWorkspace({
             <button
               type="button"
               onClick={() => setShowProfile(true)}
-              className="flex items-center gap-1.5 rounded-full border border-neutral-200 bg-neutral-50 px-3 py-1.5 text-xs font-medium text-neutral-800 hover:bg-neutral-100"
+              className="flex items-center gap-1.5 rounded-full border border-[rgba(61,36,21,0.22)] bg-[color:var(--cream-soft)] px-3 py-1.5 text-xs font-semibold text-[color:var(--brown)] shadow-xs hover:bg-[#fffaf1] cursor-pointer"
             >
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+              <ShieldCheck className="h-3.5 w-3.5 text-[color:var(--teal)]" />
               <span>{user.city}</span>
-              <span className="text-neutral-300">|</span>
+              <span className="text-[rgba(61,36,21,0.28)]">|</span>
               <span className="uppercase">{user.diet}</span>
               {user.allergens.length > 0 && (
                 <>
-                  <span className="text-neutral-300">|</span>
-                  <span className="text-red-600">No {user.allergens.join(", ")}</span>
+                  <span className="text-[rgba(61,36,21,0.28)]">|</span>
+                  <span className="text-[color:var(--red)]">No {user.allergens.join(", ")}</span>
                 </>
               )}
-              <User className="h-3.5 w-3.5 ml-0.5 text-neutral-500" />
+              <User className="h-3.5 w-3.5 ml-0.5 text-[rgba(61,36,21,0.6)]" />
             </button>
             <button
               type="button"
               onClick={handleLogout}
               title="Log out"
-              className="rounded-lg border border-neutral-200 p-1.5 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800"
+              className="grid h-9 w-9 place-items-center rounded-full border border-[rgba(61,36,21,0.22)] bg-[color:var(--cream-soft)] text-[color:var(--brown)] hover:bg-[#fffaf1] cursor-pointer"
             >
               <LogOut className="h-4 w-4" />
             </button>
@@ -256,32 +254,38 @@ export function GenieWorkspace({
       {/* Main Split Layout */}
       <div className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-[1fr_360px]">
         {/* Chat Column (kept mounted so tab switches never drop history or streaming replies) */}
-        <main className={`${activeTab === "chat" ? "flex" : "hidden"} min-h-0 flex-col`}>
-          <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+        <main className={`${activeTab === "chat" ? "flex" : "hidden"} min-h-0 flex-col bg-[color:var(--cream)]`}>
+          <div className="flex-1 overflow-y-auto px-4 py-5 space-y-4 sm:px-6">
             {messages.length === 0 && (
-              <div className="mx-auto mt-10 max-w-xl text-center">
-                <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-100 text-orange-600">
-                  <Sparkles className="h-6 w-6" />
+              <div className="mx-auto mt-8 max-w-2xl text-center">
+                <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[color:var(--red)] shadow-[0_12px_28px_rgba(196,19,9,0.28)] ring-4 ring-[color:var(--cream-soft)]">
+                  <Sparkle size={28} color="var(--cream)" />
                 </div>
-                <h2 className="text-lg font-bold text-neutral-900">
-                  What are you craving today{user ? `, ${user.name.split(" ")[0]}` : ""}?
+                <p className="text-[11px] font-extrabold tracking-[0.2em] text-[color:var(--orange)]">
+                  MCP-NATIVE AI FOOD COMMERCE
+                </p>
+                <h2 className="font-display mt-2 text-[clamp(28px,4vw,42px)] leading-[1.05] text-[color:var(--brown)]">
+                  What Are You{" "}
+                  <span className="hl-pill text-[0.92em]">Craving</span>
+                  {user ? `, ${user.name.split(" ")[0]}?` : "?"}
                 </h2>
-                <p className="mt-1 text-xs text-neutral-500">
+                <p className="mx-auto mt-3 max-w-lg text-xs font-medium leading-relaxed text-[rgba(61,36,21,0.75)]">
                   Every search, cart mutation, and order flows through our stateless{" "}
-                  <code className="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[11px]">
+                  <code className="rounded-md bg-[color:var(--cream-soft)] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[color:var(--red-deep)] border border-[rgba(61,36,21,0.14)]">
                     /mcp
                   </code>{" "}
                   server with hard-coded diet, allergen, and confirmation guardrails.
                 </p>
-                <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-2 text-left">
+                <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
                   {STARTER_PROMPTS.map((p) => (
                     <button
                       key={p}
                       type="button"
                       onClick={() => handleSend(p)}
-                      className="rounded-xl border border-neutral-200 bg-neutral-50/70 px-3 py-2.5 text-xs text-neutral-700 hover:border-orange-300 hover:bg-orange-50/50 transition"
+                      className="twiggy-card group flex items-start gap-2.5 rounded-[18px] px-4 py-3 text-xs font-semibold text-[color:var(--brown)] hover:-translate-y-0.5 hover:border-[color:var(--red)]/45 hover:bg-[#fffaf1] transition cursor-pointer"
                     >
-                      {p}
+                      <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[color:var(--red)]" />
+                      <span>{p}</span>
                     </button>
                   ))}
                 </div>
@@ -294,10 +298,10 @@ export function GenieWorkspace({
                 className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
               >
                 <div
-                  className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
+                  className={`max-w-[85%] rounded-[20px] px-4 py-3 text-sm leading-relaxed ${
                     msg.role === "user"
-                      ? "bg-orange-600 text-white"
-                      : "bg-neutral-100 text-neutral-900"
+                      ? "bg-[color:var(--red)] text-white font-medium shadow-[0_8px_18px_rgba(196,19,9,0.22)]"
+                      : "bg-[color:var(--cream-soft)] text-[color:var(--brown)] border border-[rgba(61,36,21,0.14)] shadow-[0_6px_16px_rgba(80,40,10,0.06)]"
                   }`}
                 >
                   {msg.parts.map((part, idx) => {
@@ -359,14 +363,14 @@ export function GenieWorkspace({
 
             {isBusy && (
               <div className="flex justify-start">
-                <div className="rounded-2xl bg-neutral-100 px-4 py-2 text-xs text-neutral-500 animate-pulse">
+                <div className="rounded-full border border-[rgba(61,36,21,0.14)] bg-[color:var(--cream-soft)] px-4 py-2 text-xs font-semibold text-[color:var(--rust)] animate-pulse">
                   Genie is thinking &amp; calling /mcp tools...
                 </div>
               </div>
             )}
 
             {error && (
-              <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              <div className="rounded-[16px] border border-[color:var(--red)]/30 bg-[color:var(--red)]/8 px-3.5 py-2.5 text-xs font-medium text-[color:var(--red-deep)]">
                 {error.message}
               </div>
             )}
@@ -398,7 +402,7 @@ export function GenieWorkspace({
               e.preventDefault();
               handleSend(input);
             }}
-            className="flex items-center gap-2 border-t border-neutral-200 bg-white px-4 py-3"
+            className="flex items-center gap-2 border-t border-[rgba(61,36,21,0.16)] bg-[color:var(--cream-soft)] px-4 py-3"
           >
             <VoiceControls
               voiceEnabled={voiceEnabled}
@@ -415,26 +419,26 @@ export function GenieWorkspace({
               onChange={(e) => setInput(e.target.value)}
               disabled={!user || isBusy}
               placeholder="Ask in English or Hinglish (e.g. 'bina pyaaz lehsun kuch spicy under 350')..."
-              className="flex-1 rounded-xl border border-neutral-300 px-3.5 py-2 text-sm focus:border-orange-500 focus:outline-none disabled:bg-neutral-50"
+              className="flex-1 rounded-full border border-[rgba(61,36,21,0.25)] bg-[#fffaf1] px-4 py-2 text-sm text-[color:var(--brown)] placeholder:text-[rgba(61,36,21,0.45)] focus:border-[color:var(--red)] focus:outline-none disabled:opacity-60"
             />
             <button
               type="submit"
               disabled={!user || isBusy || !input.trim()}
-              className="flex h-9 items-center gap-1.5 rounded-xl bg-orange-600 px-4 text-xs font-semibold text-white hover:bg-orange-700 disabled:opacity-40 transition"
+              className="btn-pill disabled:opacity-40"
             >
               <Send className="h-3.5 w-3.5" />
-              Send
+              SEND
             </button>
           </form>
 
           {/* Footer Attribution */}
-          <footer className="border-t border-neutral-100 bg-white px-4 py-1 text-center text-[10px] text-neutral-400">
+          <footer className="border-t border-[rgba(61,36,21,0.1)] bg-[color:var(--cream)] px-4 py-1 text-center text-[10px] font-medium text-[rgba(61,36,21,0.58)]">
             Weather data by{" "}
             <a
               href="https://open-meteo.com/"
               target="_blank"
               rel="noreferrer"
-              className="underline hover:text-neutral-600"
+              className="underline hover:text-[color:var(--brown)]"
             >
               Open-Meteo
             </a>{" "}
@@ -452,7 +456,7 @@ export function GenieWorkspace({
           />
         )}
         {activeTab === "explore" && !user && (
-          <div className="flex flex-1 items-center justify-center p-6 text-xs text-neutral-500">
+          <div className="flex flex-1 items-center justify-center bg-[color:var(--cream)] p-6 text-xs font-semibold text-[rgba(61,36,21,0.65)]">
             Sign in to explore live city restaurants and menus.
           </div>
         )}
@@ -471,7 +475,7 @@ export function GenieWorkspace({
           />
         )}
         {activeTab === "orders" && !user && (
-          <div className="flex flex-1 items-center justify-center p-6 text-xs text-neutral-500">
+          <div className="flex flex-1 items-center justify-center bg-[color:var(--cream)] p-6 text-xs font-semibold text-[rgba(61,36,21,0.65)]">
             Sign in to view your order history and order help.
           </div>
         )}

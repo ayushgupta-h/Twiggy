@@ -73,15 +73,15 @@ export function WeatherBar({
     );
 
   return (
-    <div className="border-t border-neutral-200 bg-neutral-50/90 px-4 py-2">
+    <div className="border-t border-[rgba(61,36,21,0.12)] bg-[color:var(--cream)] px-4 py-2">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-        <div className="flex items-center gap-1.5 text-[11px] text-neutral-600">
+        <div className="flex items-center gap-1.5 text-[11px] text-[rgba(61,36,21,0.75)]">
           {icon}
-          <span className="font-medium text-neutral-800">
+          <span className="font-bold text-[color:var(--brown)]">
             {data ? `${data.weather.city} · ${data.weather.condition_label}` : `${city} weather...`}
           </span>
           {data && (
-            <span className="text-neutral-400">
+            <span className="text-[rgba(61,36,21,0.55)]">
               · {data.weather.meal_window} ({data.weather.ist_time})
             </span>
           )}
@@ -90,7 +90,7 @@ export function WeatherBar({
           aria-label="Demo weather override"
           value={override}
           onChange={(e) => setOverride(e.target.value)}
-          className="rounded border border-neutral-200 bg-white px-2 py-0.5 text-[11px] text-neutral-700"
+          className="rounded-full border border-[rgba(61,36,21,0.22)] bg-[#fffaf1] px-2.5 py-0.5 text-[11px] font-semibold text-[color:var(--brown)] focus:border-[color:var(--red)] focus:outline-none"
         >
           <option value="live">Live Weather</option>
           <option value="monsoon_rain">Monsoon Rain (Demo)</option>
@@ -101,7 +101,7 @@ export function WeatherBar({
 
       <div className="flex flex-wrap gap-1.5">
         {loading && !data && (
-          <span className="text-[11px] text-neutral-400">Loading safe picks...</span>
+          <span className="text-[11px] text-[rgba(61,36,21,0.5)]">Loading safe picks...</span>
         )}
         {(data?.suggestions ?? []).map((s) => (
           <button
@@ -109,12 +109,12 @@ export function WeatherBar({
             type="button"
             onClick={() => onPickSuggestion(s.prompt)}
             title={s.rationale}
-            className="flex items-center gap-1.5 rounded-full border border-orange-200 bg-white px-2.5 py-1 text-[11px] text-neutral-800 hover:bg-orange-50 hover:border-orange-300 transition"
+            className="flex items-center gap-1.5 rounded-full border border-[rgba(61,36,21,0.18)] bg-[#fffaf1] px-2.5 py-1 text-[11px] text-[color:var(--brown)] hover:border-[color:var(--red)] hover:bg-[color:var(--cream-soft)] transition cursor-pointer"
           >
-            <Sparkles className="h-3 w-3 text-orange-500 shrink-0" />
-            <span className="font-medium truncate max-w-[160px]">{s.dish_name}</span>
-            <span className="text-neutral-400">₹{s.price}</span>
-            <span className="text-[10px] text-emerald-600">{s.eta_mins}m</span>
+            <Sparkles className="h-3 w-3 text-[color:var(--orange)] shrink-0" />
+            <span className="font-semibold truncate max-w-[160px]">{s.dish_name}</span>
+            <span className="text-[rgba(61,36,21,0.55)]">₹{s.price}</span>
+            <span className="text-[10px] font-bold text-[color:var(--teal)]">{s.eta_mins}m</span>
           </button>
         ))}
       </div>
