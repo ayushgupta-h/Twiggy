@@ -17,7 +17,7 @@ import {
   type PricingSnapshot,
   type RestaurantRow,
 } from "@/src/db/schema";
-import { normalizeCity } from "@/src/domain/cities";
+import { getCityInfo, normalizeCity } from "@/src/domain/cities";
 import { buildMealBundles, type BuiltMealBundle } from "@/src/domain/combos";
 import { calculateDeliveryEtaMins } from "@/src/domain/eta";
 import {
@@ -311,6 +311,8 @@ export async function searchRestaurants(
 > {
   const db = getDb();
   const targetCity = normalizeCity(params.city) ?? user.city;
+  const etaOrigin =
+    targetCity === user.city ? { lat: user.lat, lng: user.lng } : getCityInfo(targetCity);
   const effectiveDiet = resolveEffectiveDiet(user.diet, params.diet_override);
   const effectiveProfile = { diet: effectiveDiet, allergens: user.allergens };
   const openOnly = params.open_only ?? true;
@@ -452,13 +454,13 @@ export async function searchRestaurants(
     const dishesWithEta = safeDishes
       .map((d) => ({
         dish: d,
-        eta: calculateDeliveryEtaMins(d.prepMinutes, user, r),
+        eta: calculateDeliveryEtaMins(d.prepMinutes, etaOrigin, r),
       }))
       .filter((x) =>
         params.max_eta_mins !== undefined ? x.eta.eta_mins <= params.max_eta_mins : true,
       );
 
-    const restBaseEta = calculateDeliveryEtaMins(15, user, r);
+    const restBaseEta = calculateDeliveryEtaMins(15, etaOrigin, r);
     const bestEta =
       dishesWithEta.length > 0
         ? Math.min(...dishesWithEta.map((x) => x.eta.eta_mins))
@@ -630,7 +632,9 @@ export async function getMenu(
   }
 
   const wrappedRestDesc = wrapUntrustedCatalogText(rest.description);
-  const eta = calculateDeliveryEtaMins(15, user, rest);
+  const etaOrigin =
+    rest.city === user.city ? { lat: user.lat, lng: user.lng } : getCityInfo(rest.city);
+  const eta = calculateDeliveryEtaMins(15, etaOrigin, rest);
   const warnings: string[] = [];
   if (!rest.isOpen) {
     warnings.push(`${rest.name} is currently CLOSED. Do not add items or place orders here.`);
@@ -1976,6 +1980,8 @@ export async function buildSmartCombo(
 > {
   const db = getDb();
   const targetCity = normalizeCity(params.city) ?? user.city;
+  const etaOrigin =
+    targetCity === user.city ? { lat: user.lat, lng: user.lng } : getCityInfo(targetCity);
   const effectiveDiet = resolveEffectiveDiet(user.diet, params.diet_override);
   const warnings: string[] = [];
 

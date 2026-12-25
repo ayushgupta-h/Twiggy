@@ -7,12 +7,20 @@ export interface TrackedOrderData {
   order_id: string;
   order_code: string;
   status: string;
+  restaurant_id?: string;
   restaurant_name: string;
+  confirmation_id?: string;
+  items_subtotal?: number;
+  packaging_fee?: number;
+  delivery_fee?: number;
+  taxes?: number;
   grand_total: number;
   eta_mins: number;
   eta_remaining_mins: number;
   cancellable: boolean;
   delivery_address: string;
+  placed_at?: string;
+  cancel_reason?: string | null;
   timeline: Array<{
     status: string;
     label: string;
@@ -20,7 +28,15 @@ export interface TrackedOrderData {
     completed: boolean;
     current: boolean;
   }>;
-  items: Array<{ name: string; quantity: number; line_total: number }>;
+  items: Array<{
+    dish_id?: string;
+    name: string;
+    unit_price?: number;
+    quantity: number;
+    line_total: number;
+    special_instructions?: string | null;
+    added_by?: string | null;
+  }>;
 }
 
 const STEP_COLORS: Record<string, string> = {

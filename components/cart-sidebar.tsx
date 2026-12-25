@@ -38,12 +38,14 @@ export function CartSidebar({
   onClearCart,
   onAskPreview,
   onOrderUpdate,
+  onViewAllOrders,
 }: {
   cart: CartSidebarData | null;
   activeOrders: TrackedOrderData[];
   onClearCart: () => void;
   onAskPreview: () => void;
   onOrderUpdate: (order: TrackedOrderData) => void;
+  onViewAllOrders?: () => void;
 }) {
   const [groupLink, setGroupLink] = useState<string | null>(null);
   const [creatingGroup, setCreatingGroup] = useState(false);
@@ -219,7 +221,18 @@ export function CartSidebar({
       </div>
 
       <div>
-        <h2 className="text-sm font-bold text-neutral-900 mb-2">Active &amp; Recent Orders</h2>
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="text-sm font-bold text-neutral-900">Active &amp; Recent Orders</h2>
+          {onViewAllOrders && (
+            <button
+              type="button"
+              onClick={onViewAllOrders}
+              className="text-[11px] font-semibold text-orange-600 hover:text-orange-700 cursor-pointer"
+            >
+              View all →
+            </button>
+          )}
+        </div>
         {activeOrders.length === 0 ? (
           <div className="rounded-xl border border-dashed border-neutral-300 bg-white p-4 text-center text-xs text-neutral-500">
             Placed orders stream live here (PLACED → DELIVERED).

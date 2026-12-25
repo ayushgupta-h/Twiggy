@@ -10,7 +10,9 @@ import { signOutFirebase } from "@/src/lib/firebase/client";
 import { AuthProfileModal, type ClientUser } from "./auth-profile-modal";
 import { CartSidebar, type CartSidebarData } from "./cart-sidebar";
 import { DemoPresetsBar } from "./demo-presets-bar";
+import { ExplorePanel } from "./explore-panel";
 import { LiveOrderCard, type TrackedOrderData } from "./live-order-card";
+import { OrdersPanel } from "./orders-panel";
 import { hasInjectionNeutralized, ToolTracePill } from "./tool-trace-pill";
 import {
   speakTextWithFallback,
@@ -18,6 +20,7 @@ import {
   VoiceControls,
 } from "./voice-controls";
 import { WeatherBar } from "./weather-bar";
+import { WorkspaceTabs, type WorkspaceTab } from "./workspace-tabs";
 
 const STARTER_PROMPTS = [
   "Order something spicy under ₹300 that arrives in 30 minutes",
@@ -43,12 +46,15 @@ function extractOrderIdFromOutput(output: unknown): string | null {
 export function GenieWorkspace({
   initialUser,
   initialPrompt,
+  initialTab = "chat",
 }: {
   initialUser: ClientUser | null;
   initialPrompt?: string;
+  initialTab?: WorkspaceTab;
 }) {
   const router = useRouter();
   const [user, setUser] = useState<ClientUser | null>(initialUser);
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>(initialTab);
   const [showProfile, setShowProfile] = useState(false);
   const [cart, setCart] = useState<CartSidebarData | null>(null);
   const [orders, setOrders] = useState<TrackedOrderData[]>([]);
@@ -132,6 +138,22 @@ export function GenieWorkspace({
     setInput("");
     void sendMessage({ text: trimmed });
   };
+
+  const switchToChatWithPrompt = (prompt: string) => {
+    setActiveTab("chat");
+    handleSend(prompt);
+  };
+
+  const handleTabChange = (tab: WorkspaceTab) => {
+    setActiveTab(tab);
+    if (tab === "orders" && user) {
+      void refreshSidebar();
+    }
+  };
+
+  const activeOrderCount = orders.filter((o) =>
+    ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY"].includes(o.status),
+  ).length;
 
   const handleOrderUpdate = useCallback((updated: TrackedOrderData) => {
     setOrders((prev) => {
@@ -224,10 +246,17 @@ export function GenieWorkspace({
         )}
       </header>
 
+      {/* Workspace Tabs: Genie chat | Explore | Orders */}
+      <WorkspaceTabs
+        activeTab={activeTab}
+        onTabChange={handleTabChange}
+        activeOrderCount={activeOrderCount}
+      />
+
       {/* Main Split Layout */}
       <div className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-[1fr_360px]">
-        {/* Chat Column */}
-        <main className="flex min-h-0 flex-col">
+        {/* Chat Column (kept mounted so tab switches never drop history or streaming replies) */}
+        <main className={`${activeTab === "chat" ? "flex" : "hidden"} min-h-0 flex-col`}>
           <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
             {messages.length === 0 && (
               <div className="mx-auto mt-10 max-w-xl text-center">
@@ -413,13 +442,52 @@ export function GenieWorkspace({
           </footer>
         </main>
 
+        {/* Explore Tab */}
+        {activeTab === "explore" && user && (
+          <ExplorePanel
+            user={user}
+            onCartChanged={refreshSidebar}
+            onAskGenie={switchToChatWithPrompt}
+            onOpenProfile={() => setShowProfile(true)}
+          />
+        )}
+        {activeTab === "explore" && !user && (
+          <div className="flex flex-1 items-center justify-center p-6 text-xs text-neutral-500">
+            Sign in to explore live city restaurants and menus.
+          </div>
+        )}
+
+        {/* Orders Tab (History + Live SSE + Order Help) */}
+        {activeTab === "orders" && user && (
+          <OrdersPanel
+            user={user}
+            orders={orders}
+            onOrdersRefresh={refreshSidebar}
+            onOrderUpdate={handleOrderUpdate}
+            onCartChanged={refreshSidebar}
+            onAskGenie={switchToChatWithPrompt}
+            onExploreClick={() => handleTabChange("explore")}
+            onOpenProfile={() => setShowProfile(true)}
+          />
+        )}
+        {activeTab === "orders" && !user && (
+          <div className="flex flex-1 items-center justify-center p-6 text-xs text-neutral-500">
+            Sign in to view your order history and order help.
+          </div>
+        )}
+
         {/* Live Cart & Orders Sidebar */}
         <CartSidebar
           cart={cart}
           activeOrders={orders}
           onClearCart={handleClearCart}
-          onAskPreview={() => handleSend("Please preview my order and show the final itemized total.")}
+          onAskPreview={() =>
+            switchToChatWithPrompt(
+              "Please preview my order and show the final itemized total.",
+            )
+          }
           onOrderUpdate={handleOrderUpdate}
+          onViewAllOrders={() => handleTabChange("orders")}
         />
       </div>
 

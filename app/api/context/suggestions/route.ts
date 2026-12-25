@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getCityInfo, normalizeCity } from "@/src/domain/cities";
 import type { WeatherOverride } from "@/src/domain/weather";
 import { authenticateRequest } from "@/src/services/auth-service";
 import { getContextualSuggestions } from "@/src/services/commerce-service";
@@ -19,12 +20,23 @@ export async function GET(req: Request) {
     );
   }
 
-  const rawOverride = new URL(req.url).searchParams.get("override") ?? "live";
+  const sp = new URL(req.url).searchParams;
+  const rawOverride = sp.get("override") ?? "live";
   const override: WeatherOverride = VALID_OVERRIDES.has(rawOverride as WeatherOverride)
     ? (rawOverride as WeatherOverride)
     : "live";
 
-  const result = await getContextualSuggestions(auth.user, override);
+  const requestedCity = normalizeCity(sp.get("city"));
+  const scopedUser = requestedCity
+    ? {
+        ...auth.user,
+        city: requestedCity,
+        lat: getCityInfo(requestedCity).lat,
+        lng: getCityInfo(requestedCity).lng,
+      }
+    : auth.user;
+
+  const result = await getContextualSuggestions(scopedUser, override);
   if (!result.ok) {
     return NextResponse.json(
       { ok: false, error: { code: result.code, message: result.message } },
@@ -36,7 +48,7 @@ export async function GET(req: Request) {
     ok: true,
     data: result.data,
     meta: {
-      user_city: auth.user.city,
+      user_city: scopedUser.city,
       applied_guardrails: result.applied_guardrails,
     },
   });
