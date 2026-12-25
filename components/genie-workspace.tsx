@@ -11,6 +11,7 @@ import { AuthProfileModal, type ClientUser } from "./auth-profile-modal";
 import { CartSidebar, type CartSidebarData } from "./cart-sidebar";
 import { DemoPresetsBar } from "./demo-presets-bar";
 import { ExplorePanel } from "./explore-panel";
+import { GenieThinkingCard } from "./genie-thinking-card";
 import { LiveOrderCard, type TrackedOrderData } from "./live-order-card";
 import { OrdersPanel } from "./orders-panel";
 import { Sparkle } from "./landing/Sparkle";
@@ -72,6 +73,29 @@ export function GenieWorkspace({
   });
 
   const isBusy = status === "streaming" || status === "submitted";
+
+  const activeToolName = (() => {
+    const last = messages[messages.length - 1];
+    if (!last || last.role !== "assistant") return null;
+    for (let i = last.parts.length - 1; i >= 0; i--) {
+      const part = last.parts[i];
+      if (!part) continue;
+      if (part.type.startsWith("tool-") || part.type === "dynamic-tool") {
+        const p = part as {
+          type: string;
+          toolName?: string;
+          state?: string;
+        };
+        if (
+          p.state !== "output-available" &&
+          p.state !== "output-error"
+        ) {
+          return p.toolName ?? part.type.replace(/^tool-/, "");
+        }
+      }
+    }
+    return null;
+  })();
 
   const shieldNeutralizedCount = messages.reduce((count, msg) => {
     for (const part of msg.parts) {
@@ -363,9 +387,11 @@ export function GenieWorkspace({
 
             {isBusy && (
               <div className="flex justify-start">
-                <div className="rounded-full border border-[rgba(61,36,21,0.14)] bg-[color:var(--cream-soft)] px-4 py-2 text-xs font-semibold text-[color:var(--rust)] animate-pulse">
-                  Genie is thinking &amp; calling /mcp tools...
-                </div>
+                <GenieThinkingCard
+                  city={user?.city ?? "Bengaluru"}
+                  diet={user?.diet ?? "veg"}
+                  activeTool={activeToolName}
+                />
               </div>
             )}
 
