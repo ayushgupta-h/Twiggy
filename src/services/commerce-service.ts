@@ -516,13 +516,26 @@ export async function searchRestaurants(
     );
   }
 
+  results.sort((a, b) => {
+    const aHasSafe = a.safe_matching_dish_count > 0 ? 1 : 0;
+    const bHasSafe = b.safe_matching_dish_count > 0 ? 1 : 0;
+    if (aHasSafe !== bHasSafe) return bHasSafe - aHasSafe;
+    if (b.rating !== a.rating) return b.rating - a.rating;
+    return a.eta_mins - b.eta_mins;
+  });
+
+  const orderableResults =
+    openOnly && !queryLower && results.some((r) => r.safe_matching_dish_count > 0)
+      ? results.filter((r) => r.safe_matching_dish_count > 0)
+      : results;
+
   return {
     ok: true,
     data: {
       city: targetCity,
       effective_diet: effectiveDiet,
-      restaurants: results.slice(0, limit),
-      total_matches: results.length,
+      restaurants: orderableResults.slice(0, limit),
+      total_matches: orderableResults.length,
       closed_matches_surfaced: closedMatches,
     },
     warnings: warnings.length > 0 ? warnings : undefined,

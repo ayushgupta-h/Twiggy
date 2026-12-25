@@ -6,9 +6,9 @@ import {
   DEFAULT_TOKEN_SCOPES,
   extractBearerToken,
   generateBearerToken,
-  hashPassword,
+  hashPasswordAsync,
   hashToken,
-  verifyPassword,
+  verifyPasswordAsync,
 } from "@/src/domain/auth";
 import { getCityInfo, normalizeCity } from "@/src/domain/cities";
 import {
@@ -239,7 +239,7 @@ export async function syncFirebaseUserAndIssueToken(
       .values({
         firebaseUid: fbUser.uid,
         email: normalizedEmail,
-        passwordHash: hashPassword(randomUUID()),
+        passwordHash: `!firebase:${randomUUID()}`,
         name: displayName,
         city: cityInfo.name,
         address: cityInfo.defaultAddress,
@@ -353,7 +353,7 @@ export async function signupUser(
     .insert(users)
     .values({
       email: normalizedEmail,
-      passwordHash: hashPassword(input.password),
+      passwordHash: await hashPasswordAsync(input.password),
       name: input.name.trim(),
       city: cityInfo.name,
       address: input.address?.trim() || cityInfo.defaultAddress,
@@ -395,7 +395,7 @@ export async function loginUser(
     .where(eq(users.email, normalizedEmail))
     .limit(1);
 
-  if (!userRow || !verifyPassword(password, userRow.passwordHash)) {
+  if (!userRow || !(await verifyPasswordAsync(password, userRow.passwordHash))) {
     return {
       ok: false,
       status: 401,
@@ -525,7 +525,7 @@ export async function createEvalUserAndToken(input: EvalTokenInput): Promise<{
     .insert(users)
     .values({
       email,
-      passwordHash: hashPassword(randomUUID()),
+      passwordHash: `!eval:${randomUUID()}`,
       name: input.name?.trim() || `Eval User (${cityInfo.name})`,
       city: cityInfo.name,
       address,

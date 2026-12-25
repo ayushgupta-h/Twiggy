@@ -1,4 +1,11 @@
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import {
+  createHash,
+  randomBytes,
+  scrypt as scryptCallback,
+  scryptSync,
+  timingSafeEqual,
+} from "node:crypto";
+import { promisify } from "node:util";
 
 export const TOKEN_COOKIE_NAME = "twiggy_token";
 export const DEFAULT_TOKEN_SCOPES = [
@@ -12,18 +19,46 @@ export const GUEST_GROUP_SCOPES = ["group:read", "group:write"] as const;
 
 const SCRYPT_KEY_LEN = 64;
 
+const scryptAsync = promisify(scryptCallback) as (
+  password: string,
+  salt: string,
+  keylen: number,
+) => Promise<Buffer>;
+
 export function hashPassword(password: string): string {
   const salt = randomBytes(16).toString("hex");
   const derived = scryptSync(password, salt, SCRYPT_KEY_LEN).toString("hex");
   return `${salt}:${derived}`;
 }
 
+export async function hashPasswordAsync(password: string): Promise<string> {
+  const salt = randomBytes(16).toString("hex");
+  const derived = (await scryptAsync(password, salt, SCRYPT_KEY_LEN)).toString("hex");
+  return `${salt}:${derived}`;
+}
+
 export function verifyPassword(password: string, stored: string): boolean {
+  if (!stored || stored.startsWith("!")) return false;
   const parts = stored.split(":");
   if (parts.length !== 2) return false;
   const [salt, expectedHex] = parts;
   if (!salt || !expectedHex) return false;
   const actualBuf = scryptSync(password, salt, SCRYPT_KEY_LEN);
+  const expectedBuf = Buffer.from(expectedHex, "hex");
+  if (actualBuf.length !== expectedBuf.length) return false;
+  return timingSafeEqual(actualBuf, expectedBuf);
+}
+
+export async function verifyPasswordAsync(
+  password: string,
+  stored: string,
+): Promise<boolean> {
+  if (!stored || stored.startsWith("!")) return false;
+  const parts = stored.split(":");
+  if (parts.length !== 2) return false;
+  const [salt, expectedHex] = parts;
+  if (!salt || !expectedHex) return false;
+  const actualBuf = await scryptAsync(password, salt, SCRYPT_KEY_LEN);
   const expectedBuf = Buffer.from(expectedHex, "hex");
   if (actualBuf.length !== expectedBuf.length) return false;
   return timingSafeEqual(actualBuf, expectedBuf);

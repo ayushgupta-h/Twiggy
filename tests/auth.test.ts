@@ -3,9 +3,11 @@ import {
   extractBearerToken,
   generateBearerToken,
   hashPassword,
+  hashPasswordAsync,
   hashToken,
   TOKEN_COOKIE_NAME,
   verifyPassword,
+  verifyPasswordAsync,
 } from "@/src/domain/auth";
 
 describe("auth utilities", () => {
@@ -15,6 +17,22 @@ describe("auth utilities", () => {
     expect(verifyPassword("super-secret-pass", hashed)).toBe(true);
     expect(verifyPassword("wrong-pass", hashed)).toBe(false);
     expect(verifyPassword("super-secret-pass", "malformed")).toBe(false);
+  });
+
+  it("cross-verifies sync and async scrypt hashes and rejects sentinel hashes", async () => {
+    const syncHashed = hashPassword("cross-check-pass");
+    const asyncHashed = await hashPasswordAsync("cross-check-pass");
+
+    expect(asyncHashed).not.toContain("cross-check-pass");
+    expect(await verifyPasswordAsync("cross-check-pass", syncHashed)).toBe(true);
+    expect(verifyPassword("cross-check-pass", asyncHashed)).toBe(true);
+    expect(await verifyPasswordAsync("cross-check-pass", asyncHashed)).toBe(true);
+    expect(await verifyPasswordAsync("wrong-pass", asyncHashed)).toBe(false);
+
+    expect(verifyPassword("anything", "!eval:1234")).toBe(false);
+    expect(await verifyPasswordAsync("anything", "!eval:1234")).toBe(false);
+    expect(verifyPassword("anything", "!firebase:abcd")).toBe(false);
+    expect(await verifyPasswordAsync("anything", "!firebase:abcd")).toBe(false);
   });
 
   it("generates opaque bearer tokens with deterministic SHA-256 hashes", () => {
