@@ -70,6 +70,29 @@ export function extractRecentDishes(
       if (env.ok !== true || !env.data) continue;
 
       if (toolName === "search_restaurants") {
+        const recommended = Array.isArray(env.data.recommended_dishes)
+          ? (env.data.recommended_dishes as Array<{
+              dish_id?: string;
+              name?: string;
+              restaurant_name?: string;
+              price?: number;
+              eta_mins?: number;
+            }>)
+          : [];
+        if (recommended.length > 0) {
+          return recommended
+            .filter((d) => typeof d.dish_id === "string" && typeof d.name === "string")
+            .slice(0, 5)
+            .map((d) => ({
+              dish_id: d.dish_id!,
+              name: d.name!,
+              restaurant_name:
+                typeof d.restaurant_name === "string" ? d.restaurant_name : "Kitchen",
+              price: Number(d.price ?? 0),
+              eta_mins: Number(d.eta_mins ?? 30),
+            }));
+        }
+
         const rests = Array.isArray(env.data.restaurants)
           ? (env.data.restaurants as Array<{
               name?: string;
@@ -784,7 +807,8 @@ export async function runDeterministicMcpFallback({
   const baseArgs: Record<string, unknown> = {
     city: activeUser.city,
     open_only: true,
-    limit: 8,
+    sort_by: hinglish.isCheapestIntent ? "cheapest" : "relevance",
+    limit: 10,
   };
   if (foodQuery) baseArgs.query = foodQuery;
   if (hinglish.diet) baseArgs.diet_override = hinglish.diet;
@@ -800,7 +824,8 @@ export async function runDeterministicMcpFallback({
     const retryArgs: Record<string, unknown> = {
       city: activeUser.city,
       open_only: true,
-      limit: 8,
+      sort_by: hinglish.isCheapestIntent ? "cheapest" : "relevance",
+      limit: 10,
     };
     if (foodQuery) retryArgs.query = foodQuery;
     if (hinglish.diet) retryArgs.diet_override = hinglish.diet;
@@ -813,49 +838,27 @@ export async function runDeterministicMcpFallback({
     }
   }
 
-  const rests = Array.isArray(res.data?.restaurants)
-    ? (res.data!.restaurants as Array<{
+  const recommended = Array.isArray(res.data?.recommended_dishes)
+    ? (res.data!.recommended_dishes as Array<{
+        dish_id?: string;
         name?: string;
+        restaurant_name?: string;
+        price?: number;
+        spice_level?: number;
         eta_mins?: number;
-        top_safe_dishes?: Array<{
-          dish_id?: string;
-          name?: string;
-          price?: number;
-          spice_level?: number;
-          eta_mins?: number;
-        }>;
       }>)
     : [];
 
-  const seen = new Set<string>();
-  const topDishes: Array<{
-    dish_id: string;
-    name: string;
-    restaurant: string;
-    price: number;
-    spice: number;
-    eta: number;
-  }> = [];
-  for (const r of rests) {
-    for (const d of r.top_safe_dishes ?? []) {
-      const id = typeof d.dish_id === "string" ? d.dish_id : "";
-      if (!id || seen.has(id) || typeof d.name !== "string") continue;
-      seen.add(id);
-      topDishes.push({
-        dish_id: id,
-        name: d.name,
-        restaurant: typeof r.name === "string" ? r.name : "Kitchen",
-        price: Number(d.price ?? 0),
-        spice: Number(d.spice_level ?? 2),
-        eta: Number(d.eta_mins ?? r.eta_mins ?? 30),
-      });
-      if (topDishes.length >= 5) break;
-    }
-    if (topDishes.length >= 5) break;
+  let dishCount = recommended.length;
+  if (dishCount === 0) {
+    const rests = Array.isArray(res.data?.restaurants)
+      ? (res.data!.restaurants as Array<{ top_safe_dishes?: unknown[] }>)
+      : [];
+    dishCount = rests.reduce((sum, r) => sum + (r.top_safe_dishes?.length ?? 0), 0);
   }
 
   const prefix = notes.length > 0 ? `${notes.join(" ")}\n\n` : "";
-  if (topDishes.length === 0) {
+  if (dishCount === 0) {
     writeText(
       writer,
       `${prefix}${
@@ -865,22 +868,18 @@ export async function runDeterministicMcpFallback({
       }`,
     );
   } else {
-    const rows = topDishes
-      .map(
-        (d, idx) =>
-          `| **#${idx + 1}** | **${d.name}** | ${d.restaurant} | ₹${d.price} | ${d.spice}/5 | ${d.eta} min |`,
-      )
-      .join("\n");
+    const shownCount = Math.min(5, dishCount);
+    const budgetClauseHi =
+      hinglish.maxPrice !== undefined ? ` ₹${hinglish.maxPrice} ke andar` : "";
+    const budgetClauseEn =
+      hinglish.maxPrice !== undefined ? ` under ₹${hinglish.maxPrice}` : "";
     const intro = isHi
-      ? `**${activeUser.city}** mein aapke liye ye top safe options mile hain:`
-      : `Here are the top safe options in **${activeUser.city}**:`;
+      ? `**${activeUser.city}** mein${budgetClauseHi} aapke liye ye **${shownCount} safe options** mile hain:`
+      : `Here are **${shownCount} diverse safe options** in **${activeUser.city}**${budgetClauseEn}:`;
     const outro = isHi
-      ? `Kaunsa wala add karoon? Boliye **"number 1 add karo"**, **"dusra wala add karo"**, ya neeche **+ Add** dabayein.`
-      : `Which one would you like to add? Say **"add number 1"**, **"dusra wala add karo"**, or tap **+ Add**.`;
-    writeText(
-      writer,
-      `${prefix}${intro}\n\n| # | Dish | Restaurant | Price | Spice | ETA |\n| --- | --- | --- | --- | --- | --- |\n${rows}\n\n${outro}`,
-    );
+      ? `Kaunsa wala add karoon? Boliye **"number 1 add karo"**, **"pehla aur dusra dono add karo"**, ya upar **+ Add** dabayein.`
+      : `Which one would you like to add? Say **"add number 1"**, **"add these 2 dishes"**, or tap **+ Add** above.`;
+    writeText(writer, `${prefix}${intro}\n\n${outro}`);
   }
 
   writer.write({ type: "finish-step" });

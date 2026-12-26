@@ -129,6 +129,33 @@ export function ToolTracePill({
 
   const numberedDishes: NumberedDishOption[] = (() => {
     if (toolName !== "search_restaurants" || !envelope?.ok || !envelope.data) return [];
+    const recommended = Array.isArray(envelope.data.recommended_dishes)
+      ? (envelope.data.recommended_dishes as Array<{
+          dish_id?: string;
+          name?: string;
+          restaurant_name?: string;
+          price?: number;
+          eta_mins?: number;
+          veg_type?: string;
+          jain_friendly?: boolean;
+        }>)
+      : [];
+    if (recommended.length > 0) {
+      return recommended
+        .filter((d) => typeof d.dish_id === "string" && typeof d.name === "string")
+        .slice(0, 5)
+        .map((d) => ({
+          dish_id: d.dish_id!,
+          name: d.name!,
+          restaurant_name:
+            typeof d.restaurant_name === "string" ? d.restaurant_name : "Kitchen",
+          price: Number(d.price ?? 0),
+          eta_mins: Number(d.eta_mins ?? 30),
+          veg_type: d.veg_type,
+          jain_friendly: d.jain_friendly,
+        }));
+    }
+
     const rests = Array.isArray(envelope.data.restaurants)
       ? (envelope.data.restaurants as Array<{
           name?: string;

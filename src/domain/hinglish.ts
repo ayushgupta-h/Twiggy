@@ -13,6 +13,7 @@ export interface HinglishParseResult {
   selectedOrdinals: number[];
   selectAllRecent: boolean;
   isAddIntent: boolean;
+  isCheapestIntent: boolean;
   maxPrice?: number;
   requestedCity?: string;
   isCityChangeIntent: boolean;
@@ -419,7 +420,7 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
 
   let maxPrice: number | undefined;
   const priceMatch =
-    /(?:(?:under|below|max|less than)\s*(?:₹|rs\.?|inr)?\s*(\d{2,5}))|(?:(\d{2,5})\s*(?:ke\s+andar|tak|rupaye\s+tak|rs\s+tak|budget))|(?:budget\s*(?:is|hai|:)?\s*(?:₹|rs\.?|inr)?\s*(\d{2,5}))/i.exec(
+    /(?:(?:under|below|max|less than)\s*(?:₹|rs\.?|inr)?\s*(\d{2,5}))|(?:(\d{2,5})\s*(?:(?:rs\.?|rupaye|rupees|inr)\s*)?(?:ke\s+andar|tak|rupaye\s+tak|rs\s+tak|budget))|(?:budget\s*(?:is|hai|:)?\s*(?:₹|rs\.?|inr)?\s*(\d{2,5}))/i.exec(
       text,
     );
   const priceVal = priceMatch?.[1] ?? priceMatch?.[2] ?? priceMatch?.[3];
@@ -460,6 +461,8 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     );
   const isRemoval = /\b(?:hata\s*do|nikal\s*do|remove\s+kar\s*do|cancel\s+kar\s*do)\b/i.test(text);
   const isSwap = /\b(?:badal\s*do|replace\s+kar\s*do|change\s+kar\s*do|swap)\b/i.test(text);
+  const isCheapestIntent =
+    /\b(?:cheapest|lowest\s+price|sabse\s+sasta|sasta|kam\s+daam)\b/i.test(text);
   const isAddIntent =
     !isCheckoutIntent &&
     !isConfirmation &&
@@ -487,6 +490,7 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     selectedOrdinals,
     selectAllRecent,
     isAddIntent,
+    isCheapestIntent,
     maxPrice,
     requestedCity,
     isCityChangeIntent,

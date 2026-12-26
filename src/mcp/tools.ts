@@ -70,6 +70,11 @@ export function registerTwiggyTools(server: McpServer): void {
         min_spice: z.number().int().min(0).max(5).optional().describe("Minimum spice level (0-5)."),
         max_spice: z.number().int().min(0).max(5).optional().describe("Maximum spice level (0-5)."),
         open_only: z.boolean().optional().default(true).describe("Filter to open restaurants only."),
+        sort_by: z
+          .enum(["relevance", "cheapest", "rating", "eta"])
+          .optional()
+          .default("relevance")
+          .describe("Use 'cheapest' only when the user explicitly asks for cheapest/sasta; default 'relevance' prioritizes diverse meal-worthy dishes."),
         limit: z.number().int().min(1).max(30).optional().default(10),
       }),
       outputSchema: mcpEnvelopeOutputSchema,

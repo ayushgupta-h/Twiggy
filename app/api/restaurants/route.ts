@@ -31,6 +31,13 @@ export async function GET(req: Request) {
     min_spice: parseNumber(sp.get("min_spice")),
     max_spice: parseNumber(sp.get("max_spice")),
     open_only: sp.get("open_only") === "false" ? false : true,
+    sort_by:
+      sp.get("sort_by") === "cheapest" ||
+      sp.get("sort_by") === "rating" ||
+      sp.get("sort_by") === "eta" ||
+      sp.get("sort_by") === "relevance"
+        ? (sp.get("sort_by") as "relevance" | "cheapest" | "rating" | "eta")
+        : undefined,
     limit: parseNumber(sp.get("limit")),
   });
 

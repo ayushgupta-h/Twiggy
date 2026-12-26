@@ -49,6 +49,12 @@ import {
   type SwapGoal,
 } from "@/src/domain/swaps";
 import {
+  buildDiverseRecommendedDishes,
+  deduplicateAndRankRestaurantDishes,
+  isDessertQuery,
+  type SearchSortMode,
+} from "@/src/domain/search-ranking";
+import {
   getCityWeather,
   type WeatherContext,
   type WeatherOverride,
@@ -101,6 +107,22 @@ export interface FormattedDish {
   blocked_reason: string | null;
 }
 
+export interface RecommendedDishItem {
+  dish_id: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  cuisine: string;
+  name: string;
+  veg_type: string;
+  jain_friendly: boolean;
+  spice_level: number;
+  price: number;
+  prep_minutes: number;
+  rating: number;
+  eta_mins: number;
+  role: "main" | "side" | "dessert";
+}
+
 export interface SearchRestaurantsParams {
   query?: string;
   cuisine?: string;
@@ -113,6 +135,7 @@ export interface SearchRestaurantsParams {
   min_spice?: number;
   max_spice?: number;
   open_only?: boolean;
+  sort_by?: SearchSortMode;
   limit?: number;
 }
 
@@ -295,6 +318,7 @@ export async function searchRestaurants(
     city: string;
     effective_diet: UserDiet;
     restaurants: RestaurantSearchResultItem[];
+    recommended_dishes: RecommendedDishItem[];
     total_matches: number;
     closed_matches_surfaced: Array<{
       restaurant_id: string;
@@ -322,6 +346,8 @@ export async function searchRestaurants(
   const limit = Math.min(Math.max(params.limit ?? 10, 1), 30);
   const queryLower = params.query?.trim().toLowerCase() ?? "";
   const cuisineLower = params.cuisine?.trim().toLowerCase() ?? "";
+  const sortBy: SearchSortMode = params.sort_by ?? "relevance";
+  const dessertRequested = isDessertQuery(params.query, params.cuisine);
 
   const conditions = [eq(restaurants.city, targetCity)];
   if (params.cuisine?.trim()) {
@@ -384,6 +410,7 @@ export async function searchRestaurants(
         city: targetCity,
         effective_diet: effectiveDiet,
         restaurants: [],
+        recommended_dishes: [],
         total_matches: 0,
         closed_matches_surfaced: closedMatches,
       },
@@ -478,6 +505,28 @@ export async function searchRestaurants(
       injectionCount += 1;
     }
 
+    const rankedSafeDishes = deduplicateAndRankRestaurantDishes(
+      dishesWithEta.map(({ dish, eta }) => ({
+        dish_id: dish.id,
+        name: dish.name,
+        veg_type: dish.vegType,
+        jain_friendly: dish.jainFriendly,
+        spice_level: dish.spiceLevel,
+        price: dish.price,
+        prep_minutes: dish.prepMinutes,
+        rating: dish.rating,
+        eta_mins: eta.eta_mins,
+      })),
+      { rating: r.rating, cuisine: r.cuisine },
+      {
+        query: params.query,
+        maxPrice: params.max_price,
+        sortBy,
+        dessertRequested,
+        limit: 5,
+      },
+    );
+
     results.push({
       restaurant_id: r.id,
       name: r.name,
@@ -494,17 +543,7 @@ export async function searchRestaurants(
       distance_km: restBaseEta.distance_km,
       eta_mins: bestEta,
       safe_matching_dish_count: dishesWithEta.length,
-      top_safe_dishes: dishesWithEta.slice(0, 5).map(({ dish, eta }) => ({
-        dish_id: dish.id,
-        name: dish.name,
-        veg_type: dish.vegType,
-        jain_friendly: dish.jainFriendly,
-        spice_level: dish.spiceLevel,
-        price: dish.price,
-        prep_minutes: dish.prepMinutes,
-        rating: dish.rating,
-        eta_mins: eta.eta_mins,
-      })),
+      top_safe_dishes: rankedSafeDishes.map(({ role: _role, score: _score, ...d }) => d),
     });
   }
 
@@ -519,10 +558,20 @@ export async function searchRestaurants(
     );
   }
 
+  const hasMainDish = (r: RestaurantSearchResultItem): boolean =>
+    !isDessertQuery(undefined, r.cuisine) &&
+    r.top_safe_dishes.some((d) => !/\b(?:custard|chikki|rasmalai|gulab jamun|brownie|kulfi|halwa|ice cream)\b/i.test(d.name));
+
   results.sort((a, b) => {
     const aHasSafe = a.safe_matching_dish_count > 0 ? 1 : 0;
     const bHasSafe = b.safe_matching_dish_count > 0 ? 1 : 0;
     if (aHasSafe !== bHasSafe) return bHasSafe - aHasSafe;
+    if (!dessertRequested && sortBy !== "cheapest") {
+      const aMain = hasMainDish(a) ? 1 : 0;
+      const bMain = hasMainDish(b) ? 1 : 0;
+      if (aMain !== bMain) return bMain - aMain;
+    }
+    if (sortBy === "eta") return a.eta_mins - b.eta_mins;
     if (b.rating !== a.rating) return b.rating - a.rating;
     return a.eta_mins - b.eta_mins;
   });
@@ -532,12 +581,29 @@ export async function searchRestaurants(
       ? results.filter((r) => r.safe_matching_dish_count > 0)
       : results;
 
+  const slicedRestaurants = orderableResults.slice(0, limit);
+  const singleRestaurantFocused = Boolean(
+    queryLower &&
+      slicedRestaurants.some(
+        (r) =>
+          r.name.toLowerCase().includes(queryLower) ||
+          r.restaurant_id.toLowerCase() === queryLower,
+      ),
+  );
+  const recommendedDishes = buildDiverseRecommendedDishes(slicedRestaurants, {
+    maxCount: 5,
+    singleRestaurantFocused,
+    sortBy,
+    dessertRequested,
+  });
+
   return {
     ok: true,
     data: {
       city: targetCity,
       effective_diet: effectiveDiet,
-      restaurants: orderableResults.slice(0, limit),
+      restaurants: slicedRestaurants,
+      recommended_dishes: recommendedDishes,
       total_matches: orderableResults.length,
       closed_matches_surfaced: closedMatches,
     },

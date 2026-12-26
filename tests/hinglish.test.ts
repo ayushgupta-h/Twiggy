@@ -144,3 +144,15 @@ describe("bulk & count-based dish selection parsing", () => {
     expect(qtyOnly.selectAllRecent).toBe(false);
   });
 });
+
+describe("price regex for rs ke andar", () => {
+  it("extracts maxPrice from 'mujhe kuch 500 rs ke andar khana hai'", () => {
+    const parsed = parseHinglishIntent("mujhe kuch 500 rs ke andar khana hai");
+    expect(parsed.maxPrice).toBe(500);
+    expect(parsed.isCheapestIntent).toBe(false);
+
+    const cheap = parseHinglishIntent("sabse sasta kuch 300 rupees ke andar dikhao");
+    expect(cheap.maxPrice).toBe(300);
+    expect(cheap.isCheapestIntent).toBe(true);
+  });
+});

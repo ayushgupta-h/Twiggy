@@ -302,19 +302,29 @@ export function buildVoiceReplySummary(
     }
 
     if (part.toolName === "search_restaurants") {
-      const rests = Array.isArray(data.restaurants)
-        ? (data.restaurants as Array<{
-            top_safe_dishes?: Array<{ dish_id?: string; name?: string; price?: number }>;
-          }>)
+      const recommended = Array.isArray(data.recommended_dishes)
+        ? (data.recommended_dishes as Array<{ dish_id?: string; name?: string; price?: number }>)
         : [];
-      const seen = new Set<string>();
       const dishes: Array<{ name: string; price: number }> = [];
-      for (const r of rests) {
-        for (const d of r.top_safe_dishes ?? []) {
-          const id = typeof d.dish_id === "string" ? d.dish_id : "";
-          if (!id || seen.has(id) || typeof d.name !== "string") continue;
-          seen.add(id);
+      if (recommended.length > 0) {
+        for (const d of recommended) {
+          if (typeof d.name !== "string") continue;
           dishes.push({ name: d.name, price: Number(d.price ?? 0) });
+        }
+      } else {
+        const rests = Array.isArray(data.restaurants)
+          ? (data.restaurants as Array<{
+              top_safe_dishes?: Array<{ dish_id?: string; name?: string; price?: number }>;
+            }>)
+          : [];
+        const seen = new Set<string>();
+        for (const r of rests) {
+          for (const d of r.top_safe_dishes ?? []) {
+            const id = typeof d.dish_id === "string" ? d.dish_id : "";
+            if (!id || seen.has(id) || typeof d.name !== "string") continue;
+            seen.add(id);
+            dishes.push({ name: d.name, price: Number(d.price ?? 0) });
+          }
         }
       }
       if (dishes.length > 0) {
