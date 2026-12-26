@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Search, ShieldCheck, X } from "lucide-react";
 import { SUPPORTED_CITIES } from "@/src/domain/cities";
 import {
@@ -135,15 +135,20 @@ export function AuthProfileModal({
   const isProfileForm = mode === "profile" || mode === "onboarding";
   const canClose = mode === "profile" || (mode === "auth" && closable);
 
+  const hydratedKeyRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (!isProfileForm || !user) return;
+    const key = `${mode}:${user.id}`;
+    if (hydratedKeyRef.current === key) return;
+    hydratedKeyRef.current = key;
     setName(user.name ?? "");
     setCity(user.city ?? "Bengaluru");
     setAddress(user.address ?? "");
     setDiet(user.diet ?? "veg");
     setAllergens(user.allergens ?? []);
     setBudget(String(user.default_budget ?? 500));
-  }, [isProfileForm, user]);
+  }, [isProfileForm, mode, user]);
 
   // Live city-wide preview of dishes blocked across all restaurants in the user's selected city
   useEffect(() => {
@@ -207,8 +212,11 @@ export function AuthProfileModal({
   }, [canClose, onClose]);
 
   const toggleAllergen = (a: string) => {
+    const targetLower = a.trim().toLowerCase();
     setAllergens((prev) =>
-      prev.includes(a) ? prev.filter((x) => x !== a) : [...prev, a],
+      prev.some((x) => x.toLowerCase() === targetLower)
+        ? prev.filter((x) => x.toLowerCase() !== targetLower)
+        : [...prev, a],
     );
   };
 
@@ -261,18 +269,25 @@ export function AuthProfileModal({
     return sanitized;
   }, [trimmedAllergyQuery]);
 
+  const appendAllergenDedup = (value: string) => {
+    const lower = value.trim().toLowerCase();
+    if (!lower) return;
+    setAllergens((prev) =>
+      prev.some((x) => x.toLowerCase() === lower) ? prev : [...prev, value],
+    );
+  };
+
   const addAllergyFromSearch = () => {
     const q = allergySearch.trim();
     if (!q) return;
     const canonical = normalizeAllergen(q);
     if (canonical) {
-      setAllergens((prev) => (prev.includes(canonical) ? prev : [...prev, canonical]));
+      appendAllergenDedup(canonical);
       setAllergySearch("");
       return;
     }
     if (filteredAllergens.length === 1 && !customAllergyCandidate) {
-      const only = filteredAllergens[0]!;
-      setAllergens((prev) => (prev.includes(only.id) ? prev : [...prev, only.id]));
+      appendAllergenDedup(filteredAllergens[0]!.id);
       setAllergySearch("");
       return;
     }
@@ -282,7 +297,7 @@ export function AuthProfileModal({
       .replace(/\s+/g, " ")
       .trim();
     if (sanitized.length >= 2 && sanitized.length <= 40) {
-      setAllergens((prev) => (prev.includes(sanitized) ? prev : [...prev, sanitized]));
+      appendAllergenDedup(sanitized);
       setAllergySearch("");
     }
   };
@@ -651,10 +666,10 @@ export function AuthProfileModal({
                 </div>
 
                 {allergens.length > 0 ? (
-                  <div className="space-y-2 rounded-xl border border-red-200 bg-red-50/85 p-2.5">
+                  <div className="space-y-2 rounded-xl border border-[color:var(--red)]/35 bg-red-50/90 p-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-bold text-red-900">
-                        You are allergic to these ingredients:
+                        Selected Allergens — allergic ingredients blocked:
                       </span>
                       <button
                         type="button"
@@ -665,14 +680,17 @@ export function AuthProfileModal({
                       </button>
                     </div>
 
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10.5px] font-bold uppercase tracking-wide text-red-800/80">
+                        Blocked:
+                      </span>
                       {allergens.map((a) => (
                         <button
                           key={a}
                           type="button"
                           onClick={() => toggleAllergen(a)}
                           title={`Remove ${a.replace("_", " ")}`}
-                          className="inline-flex items-center gap-1 rounded-full border border-red-300 bg-white px-2.5 py-0.5 text-[11px] font-bold text-red-800 shadow-xs hover:bg-red-100 transition cursor-pointer"
+                          className="inline-flex items-center gap-1 rounded-full border border-[color:var(--red)] bg-[color:var(--red)] px-2.5 py-0.5 text-[11px] font-bold text-white shadow-xs hover:bg-[color:var(--red-deep)] transition cursor-pointer"
                         >
                           <span>{a.replace("_", " ")}</span>
                           <X className="h-3 w-3" aria-hidden="true" />
@@ -756,7 +774,7 @@ export function AuthProfileModal({
                   </div>
                 ) : (
                   <p className="text-[11px] text-neutral-500">
-                    No allergies selected — search above or pick ingredients to block dishes
+                    No allergies selected — search below or pick ingredients to block dishes
                     across all restaurants in {city}.
                   </p>
                 )}
@@ -777,7 +795,7 @@ export function AuthProfileModal({
                           addAllergyFromSearch();
                         }
                       }}
-                      placeholder="Search allergies or ingredients (e.g. kaju, milk, mushroom, fish)..."
+                      placeholder="Search allergies (e.g. kaju, milk, fish)..."
                       className="w-full rounded-lg border border-neutral-300 bg-white py-2 pl-8 pr-7 text-xs focus:border-orange-500 focus:outline-none"
                     />
                     {allergySearch && (
@@ -804,7 +822,9 @@ export function AuthProfileModal({
 
                 <div className="flex flex-wrap gap-1.5">
                   {filteredAllergens.map((entry) => {
-                    const active = allergens.includes(entry.id);
+                    const active = allergens.some(
+                      (x) => x.toLowerCase() === entry.id.toLowerCase(),
+                    );
                     return (
                       <button
                         key={entry.id}
@@ -813,31 +833,35 @@ export function AuthProfileModal({
                           toggleAllergen(entry.id);
                           if (trimmedAllergyQuery) setAllergySearch("");
                         }}
-                        className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
+                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
                           active
-                            ? "border-red-400 bg-red-100 text-red-800"
+                            ? "border-[color:var(--red)] bg-[color:var(--red)] text-white shadow-xs hover:bg-[color:var(--red-deep)]"
                             : "border-neutral-200 bg-neutral-50 text-neutral-600 hover:bg-neutral-100"
                         }`}
                       >
-                        {entry.label}
+                        <span>{entry.label}</span>
                         {entry.matchedKeyword ? (
-                          <span className="ml-1 text-[10px] opacity-70">
+                          <span
+                            className={`text-[10px] ${
+                              active ? "text-white/85" : "opacity-70"
+                            }`}
+                          >
                             · matches &ldquo;{entry.matchedKeyword}&rdquo;
                           </span>
                         ) : null}
+                        {active && <X className="h-3 w-3" aria-hidden="true" />}
                       </button>
                     );
                   })}
 
-                  {customAllergyCandidate && !allergens.includes(customAllergyCandidate) && (
+                  {customAllergyCandidate &&
+                    !allergens.some(
+                      (x) => x.toLowerCase() === customAllergyCandidate.toLowerCase(),
+                    ) && (
                     <button
                       type="button"
                       onClick={() => {
-                        setAllergens((prev) =>
-                          prev.includes(customAllergyCandidate)
-                            ? prev
-                            : [...prev, customAllergyCandidate],
-                        );
+                        appendAllergenDedup(customAllergyCandidate);
                         setAllergySearch("");
                       }}
                       className="inline-flex items-center gap-1 rounded-full border border-dashed border-orange-400 bg-orange-50 px-2.5 py-1 text-[11px] font-semibold text-orange-800 hover:bg-orange-100 transition cursor-pointer"

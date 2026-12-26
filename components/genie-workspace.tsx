@@ -366,6 +366,19 @@ export function GenieWorkspace({
           const next = mJson.data.user;
           setUser((prev) => {
             if (
+              prev &&
+              prev.id === next.id &&
+              prev.name === next.name &&
+              prev.email === next.email &&
+              prev.city === next.city &&
+              prev.address === next.address &&
+              prev.diet === next.diet &&
+              prev.default_budget === next.default_budget &&
+              prev.allergens.join(",") === next.allergens.join(",")
+            ) {
+              return prev;
+            }
+            if (
               !prev ||
               prev.city !== next.city ||
               prev.diet !== next.diet ||
@@ -382,9 +395,11 @@ export function GenieWorkspace({
     }
   }, []);
 
+  const currentUserId = user?.id ?? null;
+
   useEffect(() => {
-    if (user) {
-      refreshSidebar();
+    if (currentUserId) {
+      void refreshSidebar();
       return;
     }
     if (!isFirebaseBrowserConfigured()) return;
@@ -414,7 +429,7 @@ export function GenieWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [user, refreshSidebar]);
+  }, [currentUserId, refreshSidebar]);
 
   // Immediately refresh Live Cart & Orders whenever add_to_cart / place_order / cancel_order finishes
   useEffect(() => {
