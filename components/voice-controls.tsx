@@ -11,6 +11,7 @@ import {
   detectBargeIn,
   detectWakeWord,
   normalizeVoiceTranscript,
+  pickBestSpeechAlternative,
 } from "@/src/domain/transliterate";
 
 export type VoiceFlowState =
@@ -388,7 +389,7 @@ export function useVoiceFlow({
     rec.lang = voiceLangRef.current === "hinglish" ? "hi-IN" : "en-IN";
     rec.interimResults = true;
     rec.continuous = false;
-    rec.maxAlternatives = 1;
+    rec.maxAlternatives = 3;
 
     let finalTranscript = "";
     let delivered = false;
@@ -429,7 +430,7 @@ export function useVoiceFlow({
       let finals = "";
       for (let i = 0; i < ev.results.length; i++) {
         const res = ev.results[i];
-        const txt = res?.[0]?.transcript ?? "";
+        const txt = pickBestSpeechAlternative(res);
         if (res?.isFinal) finals += `${txt} `;
         else interim += `${txt} `;
       }

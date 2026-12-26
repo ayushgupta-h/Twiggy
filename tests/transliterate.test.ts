@@ -5,6 +5,7 @@ import {
   detectBargeIn,
   detectWakeWord,
   normalizeVoiceTranscript,
+  pickBestSpeechAlternative,
   transliterateDevanagariToRoman,
 } from "@/src/domain/transliterate";
 
@@ -109,5 +110,51 @@ describe("detectBargeIn", () => {
       matched: false,
       remainder: "",
     });
+  });
+});
+
+describe("English-in-Devanagari preservation & pickBestSpeechAlternative", () => {
+  it("keeps English phrases clean instead of phonetically mangling them", () => {
+    expect(normalizeVoiceTranscript("आई वॉन्ट टू ईट गुलाब जामुन")).toBe(
+      "I want to eat gulab jamun",
+    );
+    expect(normalizeVoiceTranscript("आए वॉन्ट टू ईट गुलाब जामुन")).toBe(
+      "I want to eat gulab jamun",
+    );
+    expect(normalizeVoiceTranscript("आय वांट टू ईट गुलाब जामुन")).toBe(
+      "I want to eat gulab jamun",
+    );
+    expect(autocorrectHinglishTranscript("Aae want to eet gulaab jaamun")).toBe(
+      "I want to eat gulab jamun",
+    );
+    expect(normalizeVoiceTranscript("ऐड ऑल दीज़ डिशेज़ टू कार्ट")).toBe(
+      "Add all these dishes to cart",
+    );
+    expect(normalizeVoiceTranscript("ऐड दीज़ टू डिशेज़ टू कार्ट")).toBe(
+      "Add these 2 dishes to cart",
+    );
+  });
+
+  it("prefers clean Latin alternatives over Devanagari phonetic guesses, without picking truncated fragments", () => {
+    expect(
+      pickBestSpeechAlternative([
+        { transcript: "आई वॉन्ट टू ईट गुलाब जामुन" },
+        { transcript: "I want to eat gulab jamun" },
+      ]),
+    ).toBe("I want to eat gulab jamun");
+
+    expect(
+      pickBestSpeechAlternative([
+        { transcript: "अच्छा अभी ना मैं बेंगलुरु में हूं" },
+        { transcript: "Bengaluru" },
+      ]),
+    ).toBe("अच्छा अभी ना मैं बेंगलुरु में हूं");
+
+    expect(
+      pickBestSpeechAlternative([
+        { transcript: "I want to eat gulab jamun" },
+        { transcript: "आई वॉन्ट टू ईट गुलाब जामुन" },
+      ]),
+    ).toBe("I want to eat gulab jamun");
   });
 });

@@ -291,6 +291,213 @@ const WORD_MAP: Record<string, string> = {
   "चाय": "chai",
   "कॉफी": "coffee",
   "लस्सी": "lassi",
+
+  // Common English words & phrases transcribed in Devanagari by Chrome hi-IN
+  "वॉन्ट": "want",
+  "वांट": "want",
+  "वोंट": "want",
+  "वान्ट": "want",
+  "वॉन्टेड": "wanted",
+  "वांटेड": "wanted",
+  "ईट": "eat",
+  "टू": "to",
+  "टु": "to",
+  "वुड": "would",
+  "कुड": "could",
+  "शुड": "should",
+  "कैन": "can",
+  "विल": "will",
+  "डू": "do",
+  "डोंट": "don't",
+  "लाइक": "like",
+  "लव": "love",
+  "नीड": "need",
+  "हैव": "have",
+  "गेट": "get",
+  "गिव": "give",
+  "शो": "show",
+  "फाइंड": "find",
+  "बाय": "buy",
+  "पुट": "put",
+  "टेक": "take",
+  "चेक": "check",
+  "टेल": "tell",
+  "स्टार्ट": "start",
+  "गो": "go",
+  "दिस": "this",
+  "दैट": "that",
+  "दीज़": "these",
+  "दीज": "these",
+  "दोज़": "those",
+  "दोज": "those",
+  "देम": "them",
+  "द": "the",
+  "एंड": "and",
+  "ऑर": "or",
+  "ऑफ": "of",
+  "ऑफ़": "of",
+  "फॉर": "for",
+  "फ़ॉर": "for",
+  "फ्रॉम": "from",
+  "फ़्रॉम": "from",
+  "इन": "in",
+  "ऑन": "on",
+  "एट": "at",
+  "विद": "with",
+  "विदाउट": "without",
+  "अंडर": "under",
+  "बिलो": "below",
+  "नियर": "near",
+  "ओनली": "only",
+  "ऑल्सो": "also",
+  "जस्ट": "just",
+  "नाउ": "now",
+  "टुडे": "today",
+  "थैंक": "thank",
+  "यस": "yes",
+  "नो": "no",
+  "सॉरी": "sorry",
+  "मी": "me",
+  "माय": "my",
+  "माई": "my",
+  "यू": "you",
+  "योर": "your",
+  "वी": "we",
+  "इज़": "is",
+  "इज": "is",
+  "आर": "are",
+  "वॉज़": "was",
+  "वाज़": "was",
+  "वाज": "was",
+  "बी": "be",
+  "इनटू": "into",
+  "समथिंग": "something",
+  "सम": "some",
+  "एनीथिंग": "anything",
+  "एवरीथिंग": "everything",
+  "ऑल": "all",
+  "बोथ": "both",
+  "मोर": "more",
+  "लेस": "less",
+  "बेस्ट": "best",
+  "गुड": "good",
+  "नाइस": "nice",
+  "हॉट": "hot",
+  "कोल्ड": "cold",
+  "माइल्ड": "mild",
+  "स्वीट": "sweet",
+  "चीप": "cheap",
+  "चीपर": "cheaper",
+  "फास्ट": "fast",
+  "फ़ास्ट": "fast",
+  "क्विक": "quick",
+  "ओपन": "open",
+  "क्लोज़": "close",
+  "क्लोज्ड": "closed",
+  "टॉप": "top",
+  "फर्स्ट": "first",
+  "फ़र्स्ट": "first",
+  "थर्ड": "third",
+  "फोर्थ": "fourth",
+  "फिफ्थ": "fifth",
+  "लास्ट": "last",
+  "नेक्स्ट": "next",
+  "अगेन": "again",
+  "वन": "one",
+  "थ्री": "three",
+  "फोर": "four",
+  "फ़ोर": "four",
+  "फाइव": "five",
+  "फ़ाइव": "five",
+  "डिशेज़": "dishes",
+  "डिशेस": "dishes",
+  "डिशेज": "dishes",
+  "आइटम": "item",
+  "आइटम्स": "items",
+  "ऑप्शन": "option",
+  "ऑप्शंस": "options",
+  "लिस्ट": "list",
+  "फूड": "food",
+  "फ़ूड": "food",
+  "मील": "meal",
+  "लंच": "lunch",
+  "डिनर": "dinner",
+  "ब्रेकफास्ट": "breakfast",
+  "स्नैक": "snack",
+  "स्नैक्स": "snacks",
+  "डेजर्ट": "dessert",
+  "डेज़र्ट": "dessert",
+  "ड्रिंक": "drink",
+  "हंग्री": "hungry",
+  "क्रेविंग": "craving",
+  "व्हाट": "what",
+  "वॉट": "what",
+  "व्हेयर": "where",
+  "वेयर": "where",
+  "विच": "which",
+  "व्हिच": "which",
+  "हाउ": "how",
+  "मच": "much",
+  "लिसन": "listen",
+  "एक्सक्यूज़": "excuse",
+  "होल्ड": "hold",
+  "वेट": "wait",
+  "स्वैप": "swap",
+  "रिप्लेस": "replace",
+  "डिलीट": "delete",
+  "क्लियर": "clear",
+  "व्यू": "view",
+  "टोटल": "total",
+  "टाइम": "time",
+  "डिलीवरी": "delivery",
+
+  // Indian dishes, sweets & cuisines
+  "गुलाब": "gulab",
+  "जामुन": "jamun",
+  "जलेबी": "jalebi",
+  "हलवा": "halwa",
+  "खीर": "kheer",
+  "लड्डू": "laddu",
+  "बर्फी": "barfi",
+  "चिक्की": "chikki",
+  "फ्रूट": "fruit",
+  "फ़्रूट": "fruit",
+  "चिकन": "chicken",
+  "मटन": "mutton",
+  "फिश": "fish",
+  "प्रॉन": "prawn",
+  "प्रॉन्स": "prawns",
+  "एग": "egg",
+  "मशरूम": "mushroom",
+  "पालक": "palak",
+  "छोले": "chole",
+  "भटूरे": "bhature",
+  "राजमा": "rajma",
+  "मखनी": "makhani",
+  "कढ़ाई": "kadai",
+  "शाही": "shahi",
+  "तंदूरी": "tandoori",
+  "कबाब": "kabab",
+  "वड़ा": "vada",
+  "वडा": "vada",
+  "उत्तपम": "uttapam",
+  "उपमा": "upma",
+  "पोहा": "poha",
+  "पाव": "pav",
+  "भाजी": "bhaji",
+  "पास्ता": "pasta",
+  "सैंडविच": "sandwich",
+  "ब्राउनी": "brownie",
+  "आइसक्रीम": "ice cream",
+  "मैसूर": "Mysore",
+  "हैदराबादी": "Hyderabadi",
+  "साउथ": "South",
+  "नॉर्थ": "North",
+  "इंडियन": "Indian",
+  "चाइनीज़": "Chinese",
+  "स्पेशल": "Special",
+  "रेगुलर": "Regular",
+  "लार्ज": "Large",
 };
 
 const INDEP_VOWELS: Record<string, string> = {
@@ -435,6 +642,43 @@ function phoneticTransliterateWord(word: string): string {
   return out;
 }
 
+const DEVANAGARI_PHRASE_PRE_MAP: Array<[RegExp, string]> = [
+  [/(?:आई|आय|आए|आइ)\s+(?:वॉन्ट|वांट|वोंट|वान्ट)\s+(?:टू|टु)\s+ईट/g, "I want to eat"],
+  [/(?:आई|आय|आए|आइ)\s+(?:वॉन्टेड|वांटेड)\s+(?:टू|टु)\s+ईट/g, "I wanted to eat"],
+  [/(?:आई|आय|आए|आइ)\s+(?:वॉन्ट|वांट|वोंट|वान्ट)\s+(?:टू|टु)/g, "I want to"],
+  [/(?:आई|आय|आए|आइ)\s+(?:वॉन्टेड|वांटेड)\s+(?:टू|टु)/g, "I wanted to"],
+  [/(?:आई|आय|आए|आइ)\s+वुड\s+लाइक\s+(?:टू|टु)/g, "I would like to"],
+  [/(?:आई|आय|आए|आइ)\s+एम/g, "I am"],
+  [/ऐड\s+ऑल\s+(?:दीज़|दीज)\s+(?:डिशेज़|डिशेस|डिशेज)\s+(?:टू|टु)\s+कार्ट/g, "add all these dishes to cart"],
+  [/ऐड\s+(?:दीज़|दीज)\s+(?:टू|टु|2)\s+(?:डिशेज़|डिशेस|डिशेज)\s+(?:टू|टु)\s+कार्ट/g, "add these 2 dishes to cart"],
+  [/ऐड\s+(?:टू|टु)\s+कार्ट/g, "add to cart"],
+  [/गुलाब\s+जामुन/g, "gulab jamun"],
+];
+
+/**
+ * Picks the best SpeechRecognition alternative: preserves native Latin/English
+ * when Chrome returns an English alternative alongside a Devanagari hi-IN guess,
+ * without picking truncated fragments over a full Hindi sentence.
+ */
+export function pickBestSpeechAlternative(
+  alternatives: ArrayLike<{ transcript: string }> | undefined,
+): string {
+  if (!alternatives || alternatives.length === 0) return "";
+  const primary = (alternatives[0]?.transcript ?? "").trim();
+  if (!primary || !DEVANAGARI_RE.test(primary)) return primary;
+
+  const primaryWordCount = primary.split(/\s+/).filter(Boolean).length;
+  for (let i = 1; i < alternatives.length; i++) {
+    const candidate = (alternatives[i]?.transcript ?? "").trim();
+    if (!candidate || DEVANAGARI_RE.test(candidate)) continue;
+    const candidateWordCount = candidate.split(/\s+/).filter(Boolean).length;
+    if (candidateWordCount >= Math.max(1, Math.ceil(primaryWordCount * 0.6))) {
+      return candidate;
+    }
+  }
+  return primary;
+}
+
 /**
  * Converts Devanagari Hindi (including English loanwords written in Devanagari)
  * into clean, natural Romanized Hinglish letters so the UI always reads in
@@ -443,10 +687,14 @@ function phoneticTransliterateWord(word: string): string {
 export function transliterateDevanagariToRoman(input: string): string {
   if (!input || !DEVANAGARI_RE.test(input)) return input;
 
-  const normalized = input
+  let normalized = input
     .replace(/[०-९]/g, (d) => DEVANAGARI_DIGITS[d] ?? d)
     .replace(/।/g, ".")
     .replace(/[\u200B-\u200D\uFEFF]/g, "");
+
+  for (const [pattern, replacement] of DEVANAGARI_PHRASE_PRE_MAP) {
+    normalized = normalized.replace(pattern, replacement);
+  }
 
   const tokens = normalized.split(/(\s+|[,.!?;:()\[\]{}"'“”‘’]+)/);
   const converted = tokens.map((tok) => {
@@ -528,6 +776,25 @@ const AUTOCORRECT_RULES: Array<[RegExp, string]> = [
   [/\bchekout\b/gi, "checkout"],
   [/\b(?:privew|prevew)\b/gi, "preview"],
   [/\b(?:chanj|chenge)\b/gi, "change"],
+
+  // Phonetic English recovery (when hi-IN STT mangles English words)
+  [
+    /\b(?:aaee|aai|aae|aay)\s+(?=(?:want|wanted|would|like|love|need|am|have|can|will|order|eat)\b)/gi,
+    "I ",
+  ],
+  [/\b(?:vaant|vont|vant)\b/gi, "want"],
+  [/\b(?:vaanted|vonted)\b/gi, "wanted"],
+  [/\beet\b/gi, "eat"],
+  [/\bgulaab\b/gi, "gulab"],
+  [/\bjaamun\b/gi, "jamun"],
+  [/\b(?:deez|deej)\b/gi, "these"],
+  [/\bdishez\b/gi, "dishes"],
+  [/\bwant\s+too\s+eat\b/gi, "want to eat"],
+  [/\bwanted\s+too\s+eat\b/gi, "wanted to eat"],
+  [/\b(?:these|those)\s+(?:to|too)\s+(dishes|items|options)\b/gi, "these 2 $1"],
+  [/\bsamthing\b/gi, "something"],
+  [/\b(?:hngri|hangri)\b/gi, "hungry"],
+  [/\bi\s+(?=(?:want|wanted|would|like|love|need|am|have|can|will)\b)/g, "I "],
 ];
 
 const STUTTER_RE =

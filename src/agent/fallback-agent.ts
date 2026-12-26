@@ -270,6 +270,7 @@ const KNOWN_FOOD_TERMS = [
   "wrap",
   "kulfi",
   "rasmalai",
+  "gulab jamun",
   "gulab",
   "brownie",
   "samosa",
