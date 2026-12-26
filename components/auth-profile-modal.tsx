@@ -5,6 +5,7 @@ import { Plus, Search, ShieldCheck, X } from "lucide-react";
 import { SUPPORTED_CITIES } from "@/src/domain/cities";
 import {
   ALLERGEN_SEARCH_CATALOG,
+  getExpandedAllergenKeywords,
   normalizeAllergen,
   type UserDiet,
 } from "@/src/domain/guardrails";
@@ -106,6 +107,23 @@ export function AuthProfileModal({
   const [diet, setDiet] = useState<UserDiet>(user?.diet ?? "veg");
   const [allergens, setAllergens] = useState<string[]>(user?.allergens ?? []);
   const [allergySearch, setAllergySearch] = useState("");
+  const [allergyImpact, setAllergyImpact] = useState<{
+    city: string;
+    total_restaurants: number;
+    total_dishes: number;
+    affected_restaurant_count: number;
+    blocked_by_allergy_count: number;
+    safe_dishes_count: number;
+    blocked_dishes: Array<{
+      dish_id: string;
+      name: string;
+      restaurant_id: string;
+      restaurant_name: string;
+      matched_allergens: string[];
+    }>;
+  } | null>(null);
+  const [impactLoading, setImpactLoading] = useState(false);
+  const [showBlockedPreview, setShowBlockedPreview] = useState(false);
   const [budget, setBudget] = useState(String(user?.default_budget ?? 500));
   const [submitting, setSubmitting] = useState(false);
   const [googleStage, setGoogleStage] = useState<
@@ -126,6 +144,51 @@ export function AuthProfileModal({
     setAllergens(user.allergens ?? []);
     setBudget(String(user.default_budget ?? 500));
   }, [isProfileForm, user]);
+
+  // Live city-wide preview of dishes blocked across all restaurants in the user's selected city
+  useEffect(() => {
+    if (!isProfileForm || allergens.length === 0) {
+      setAllergyImpact(null);
+      setImpactLoading(false);
+      setShowBlockedPreview(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setImpactLoading(true);
+    const timer = window.setTimeout(() => {
+      fetch("/api/profile/allergy-impact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ city, diet, allergens }),
+        signal: controller.signal,
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then(
+          (
+            json: {
+              ok?: boolean;
+              data?: typeof allergyImpact;
+            } | null,
+          ) => {
+            if (json?.ok && json.data) {
+              setAllergyImpact(json.data);
+            }
+          },
+        )
+        .catch(() => {
+          // ignore aborted or transient network errors
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setImpactLoading(false);
+        });
+    }, 200);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isProfileForm, city, diet, allergens]);
 
   useEffect(() => {
     if (mode !== "auth") return;
@@ -587,21 +650,115 @@ export function AuthProfileModal({
                   )}
                 </div>
 
-                {allergens.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 rounded-lg border border-red-200/80 bg-red-50/70 p-2">
-                    {allergens.map((a) => (
+                {allergens.length > 0 ? (
+                  <div className="space-y-2 rounded-xl border border-red-200 bg-red-50/85 p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-red-900">
+                        You are allergic to these ingredients:
+                      </span>
                       <button
-                        key={a}
                         type="button"
-                        onClick={() => toggleAllergen(a)}
-                        title={`Remove ${a.replace("_", " ")}`}
-                        className="inline-flex items-center gap-1 rounded-full border border-red-300 bg-red-100 px-2.5 py-0.5 text-[11px] font-semibold text-red-800 hover:bg-red-200 transition cursor-pointer"
+                        onClick={() => setAllergens([])}
+                        className="text-[10.5px] font-semibold text-red-700 underline hover:opacity-80 cursor-pointer"
                       >
-                        <span>{a.replace("_", " ")}</span>
-                        <X className="h-3 w-3" aria-hidden="true" />
+                        Clear all
                       </button>
-                    ))}
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {allergens.map((a) => (
+                        <button
+                          key={a}
+                          type="button"
+                          onClick={() => toggleAllergen(a)}
+                          title={`Remove ${a.replace("_", " ")}`}
+                          className="inline-flex items-center gap-1 rounded-full border border-red-300 bg-white px-2.5 py-0.5 text-[11px] font-bold text-red-800 shadow-xs hover:bg-red-100 transition cursor-pointer"
+                        >
+                          <span>{a.replace("_", " ")}</span>
+                          <X className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="space-y-0.5 text-[10.5px] text-red-800/85">
+                      {allergens.map((a) => (
+                        <p key={`kw-${a}`} className="leading-snug">
+                          <span className="font-semibold capitalize">
+                            {a.replace("_", " ")}:
+                          </span>{" "}
+                          {getExpandedAllergenKeywords(a).join(", ")}
+                        </p>
+                      ))}
+                    </div>
+
+                    {isProfileForm && (
+                      <div className="border-t border-red-200/80 pt-2">
+                        {impactLoading ? (
+                          <p className="text-[11px] font-medium text-red-800/75 animate-pulse">
+                            Checking all restaurants in {city}...
+                          </p>
+                        ) : allergyImpact ? (
+                          <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[11px] font-semibold text-red-900">
+                                Blocking{" "}
+                                <strong>{allergyImpact.blocked_by_allergy_count}</strong>{" "}
+                                dish{allergyImpact.blocked_by_allergy_count === 1 ? "" : "es"}{" "}
+                                across{" "}
+                                <strong>
+                                  {allergyImpact.affected_restaurant_count}/
+                                  {allergyImpact.total_restaurants}
+                                </strong>{" "}
+                                restaurants in {allergyImpact.city}
+                              </span>
+                              {allergyImpact.blocked_dishes.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setShowBlockedPreview((v) => !v)}
+                                  className="text-[10.5px] font-bold text-red-700 underline hover:opacity-80 cursor-pointer"
+                                >
+                                  {showBlockedPreview
+                                    ? "Hide blocked"
+                                    : `View blocked (${allergyImpact.blocked_dishes.length}${allergyImpact.blocked_by_allergy_count > allergyImpact.blocked_dishes.length ? "+" : ""})`}
+                                </button>
+                              )}
+                            </div>
+                            <p className="text-[10.5px] text-emerald-800">
+                              {allergyImpact.safe_dishes_count} safe dish
+                              {allergyImpact.safe_dishes_count === 1 ? "" : "es"} available
+                              for your diet &amp; allergies in {allergyImpact.city}.
+                            </p>
+                            {showBlockedPreview && allergyImpact.blocked_dishes.length > 0 && (
+                              <ul className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-red-200 bg-white p-2">
+                                {allergyImpact.blocked_dishes.map((bd) => (
+                                  <li
+                                    key={bd.dish_id}
+                                    className="flex items-center justify-between gap-2 text-[10.5px]"
+                                  >
+                                    <span className="truncate text-neutral-800">
+                                      <strong className="font-semibold">{bd.name}</strong>
+                                      <span className="text-neutral-500">
+                                        {" "}
+                                        · {bd.restaurant_name}
+                                      </span>
+                                    </span>
+                                    <span className="shrink-0 rounded-full bg-red-100 px-1.5 py-0.5 text-[9.5px] font-bold text-red-800">
+                                      {bd.matched_allergens.join(", ")}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                        ) : null}
+                      </div>
+                    )}
                   </div>
+                ) : (
+                  <p className="text-[11px] text-neutral-500">
+                    No allergies selected — search above or pick ingredients to block dishes
+                    across all restaurants in {city}.
+                  </p>
                 )}
 
                 <div className="flex items-center gap-1.5">

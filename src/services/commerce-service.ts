@@ -21,7 +21,10 @@ import { getCityInfo, normalizeCity } from "@/src/domain/cities";
 import { buildMealBundles, type BuiltMealBundle } from "@/src/domain/combos";
 import { calculateDeliveryEtaMins } from "@/src/domain/eta";
 import {
+  checkDishAllergens,
   checkDishSafety,
+  getExpandedAllergenKeywords,
+  normalizeUserAllergens,
   requiresHighValueConfirmation,
   resolveEffectiveDiet,
   type UserDiet,
@@ -2301,5 +2304,125 @@ export async function findDishSwaps(
         ? [`No safe ${params.goal.replace("_", " ")} swap found for ${sourceDishRow.dish.name}.`]
         : undefined,
     applied_guardrails: buildAppliedGuardrails(user, user.diet),
+  };
+}
+
+export interface CityAllergyImpactData {
+  city: string;
+  allergens: string[];
+  allergic_ingredients: Array<{
+    id: string;
+    label: string;
+    keywords: string[];
+  }>;
+  total_restaurants: number;
+  total_dishes: number;
+  affected_restaurant_count: number;
+  blocked_by_allergy_count: number;
+  safe_dishes_count: number;
+  blocked_dishes: Array<{
+    dish_id: string;
+    name: string;
+    restaurant_id: string;
+    restaurant_name: string;
+    matched_allergens: string[];
+    matched_evidence: string[];
+  }>;
+}
+
+export async function getCityAllergyImpact(params: {
+  city: string;
+  diet: UserDiet;
+  allergens: readonly string[];
+}): Promise<CityAllergyImpactData> {
+  const db = getDb();
+  const city = getCityInfo(params.city).name;
+  const normalizedAllergens = normalizeUserAllergens(params.allergens);
+  const allergicIngredients = normalizedAllergens.map((id) => ({
+    id,
+    label: id.replace(/_/g, " "),
+    keywords: getExpandedAllergenKeywords(id),
+  }));
+
+  const cityRests = await db
+    .select({ id: restaurants.id, name: restaurants.name })
+    .from(restaurants)
+    .where(eq(restaurants.city, city));
+
+  if (cityRests.length === 0) {
+    return {
+      city,
+      allergens: normalizedAllergens,
+      allergic_ingredients: allergicIngredients,
+      total_restaurants: 0,
+      total_dishes: 0,
+      affected_restaurant_count: 0,
+      blocked_by_allergy_count: 0,
+      safe_dishes_count: 0,
+      blocked_dishes: [],
+    };
+  }
+
+  const restIds = cityRests.map((r) => r.id);
+  const restNameMap = new Map(cityRests.map((r) => [r.id, r.name]));
+  const cityDishes = await db
+    .select({
+      id: dishes.id,
+      restaurantId: dishes.restaurantId,
+      name: dishes.name,
+      description: dishes.description,
+      vegType: dishes.vegType,
+      jainFriendly: dishes.jainFriendly,
+      allergens: dishes.allergens,
+    })
+    .from(dishes)
+    .where(inArray(dishes.restaurantId, restIds));
+
+  const affectedRestIds = new Set<string>();
+  let blockedByAllergyCount = 0;
+  let safeDishesCount = 0;
+  const blockedDishes: CityAllergyImpactData["blocked_dishes"] = [];
+
+  for (const d of cityDishes) {
+    const allergenCheck = checkDishAllergens(d, normalizedAllergens);
+    if (!allergenCheck.ok) {
+      blockedByAllergyCount += 1;
+      affectedRestIds.add(d.restaurantId);
+      blockedDishes.push({
+        dish_id: d.id,
+        name: d.name,
+        restaurant_id: d.restaurantId,
+        restaurant_name: restNameMap.get(d.restaurantId) ?? "Kitchen",
+        matched_allergens: allergenCheck.matchedAllergens,
+        matched_evidence: allergenCheck.matchedEvidence,
+      });
+      continue;
+    }
+
+    const safety = checkDishSafety(d, {
+      diet: params.diet,
+      allergens: normalizedAllergens,
+    });
+    if (safety.ok) {
+      safeDishesCount += 1;
+    }
+  }
+
+  blockedDishes.sort((a, b) => {
+    const rCmp = a.restaurant_name.localeCompare(b.restaurant_name);
+    if (rCmp !== 0) return rCmp;
+    return a.name.localeCompare(b.name);
+  });
+
+  return {
+    city,
+    allergens: normalizedAllergens,
+    allergic_ingredients: allergicIngredients,
+    total_restaurants: cityRests.length,
+    total_dishes: cityDishes.length,
+    affected_restaurant_count: affectedRestIds.size,
+    blocked_by_allergy_count: blockedByAllergyCount,
+    safe_dishes_count: safeDishesCount,
+    blocked_dishes: blockedDishes.slice(0, 25),
   };
 }

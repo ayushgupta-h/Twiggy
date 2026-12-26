@@ -404,6 +404,23 @@ export function normalizeUserAllergens(
   return Array.from(out);
 }
 
+/**
+ * Returns the human-readable ingredient keywords blocked for a given allergen ID
+ * (canonical synonyms, catalog synonyms, or the custom keyword itself).
+ */
+export function getExpandedAllergenKeywords(allergen: string): string[] {
+  const canonical = normalizeAllergen(allergen);
+  if (canonical) {
+    return Array.from(ALLERGEN_SYNONYMS[canonical]).slice(0, 8);
+  }
+  const clean = allergen.trim().toLowerCase();
+  const custom = CUSTOM_CATALOG_BY_ID.get(clean);
+  if (custom) {
+    return Array.from(custom).slice(0, 8);
+  }
+  return clean ? [clean] : [];
+}
+
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

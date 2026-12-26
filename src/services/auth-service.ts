@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, gt, or } from "drizzle-orm";
+import { and, eq, gt, inArray, or } from "drizzle-orm";
 import { getDb } from "@/src/db";
-import { apiTokens, users, type UserRow } from "@/src/db/schema";
+import { apiTokens, cartItems, carts, dishes, users, type UserRow } from "@/src/db/schema";
 import {
   DEFAULT_TOKEN_SCOPES,
   extractBearerToken,
@@ -12,6 +12,7 @@ import {
 } from "@/src/domain/auth";
 import { getCityInfo, normalizeCity } from "@/src/domain/cities";
 import {
+  checkDishSafety,
   normalizeDiet,
   normalizeUserAllergens,
   type UserDiet,
@@ -480,7 +481,50 @@ export async function updateUserProfile(
     throw new Error("User not found while updating profile.");
   }
 
-  return toSafeUser(updated);
+  const safeUpdated = toSafeUser(updated);
+
+  // Purge any active cart items that now violate newly added diet or allergy rules
+  if (patch.allergens !== undefined || patch.diet !== undefined) {
+    const [activeCart] = await db
+      .select({ id: carts.id })
+      .from(carts)
+      .where(eq(carts.userId, userId))
+      .limit(1);
+
+    if (activeCart) {
+      const items = await db
+        .select({
+          cartItemId: cartItems.id,
+          name: dishes.name,
+          description: dishes.description,
+          vegType: dishes.vegType,
+          jainFriendly: dishes.jainFriendly,
+          allergens: dishes.allergens,
+        })
+        .from(cartItems)
+        .innerJoin(dishes, eq(cartItems.dishId, dishes.id))
+        .where(eq(cartItems.cartId, activeCart.id));
+
+      const unsafeIds = items
+        .filter(
+          (item) =>
+            !checkDishSafety(item, {
+              diet: safeUpdated.diet,
+              allergens: safeUpdated.allergens,
+            }).ok,
+        )
+        .map((item) => item.cartItemId);
+
+      if (unsafeIds.length > 0) {
+        await db.delete(cartItems).where(inArray(cartItems.id, unsafeIds));
+        if (unsafeIds.length >= items.length) {
+          await db.delete(carts).where(eq(carts.id, activeCart.id));
+        }
+      }
+    }
+  }
+
+  return safeUpdated;
 }
 
 export interface EvalTokenInput {

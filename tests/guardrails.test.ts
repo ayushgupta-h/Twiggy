@@ -5,6 +5,7 @@ import {
   checkDishAllergens,
   checkDishDiet,
   checkDishSafety,
+  getExpandedAllergenKeywords,
   normalizeAllergen,
   normalizeAllergens,
   normalizeDiet,
@@ -146,5 +147,20 @@ describe("searchable & custom specific allergens", () => {
       ["mushroom", "fish", "mustard"],
     );
     expect(safe.ok).toBe(true);
+  });
+});
+
+describe("getExpandedAllergenKeywords", () => {
+  it("expands canonical, catalog custom, and arbitrary custom allergy keywords", () => {
+    const dairyKw = getExpandedAllergenKeywords("dairy");
+    expect(dairyKw).toContain("milk");
+    expect(dairyKw).toContain("paneer");
+    expect(dairyKw.length).toBeLessThanOrEqual(8);
+
+    const mushroomKw = getExpandedAllergenKeywords("mushroom");
+    expect(mushroomKw).toContain("mushroom");
+    expect(mushroomKw).toContain("khumb");
+
+    expect(getExpandedAllergenKeywords("kiwi")).toEqual(["kiwi"]);
   });
 });

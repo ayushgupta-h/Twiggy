@@ -343,7 +343,12 @@ export function GenieWorkspace({
         if (mJson.ok && mJson.data?.user) {
           const next = mJson.data.user;
           setUser((prev) => {
-            if (!prev || prev.city !== next.city || prev.diet !== next.diet) {
+            if (
+              !prev ||
+              prev.city !== next.city ||
+              prev.diet !== next.diet ||
+              prev.allergens.join(",") !== next.allergens.join(",")
+            ) {
               setWeatherRefreshKey((k) => k + 1);
             }
             return next;
@@ -747,6 +752,16 @@ export function GenieWorkspace({
               </button>
             </div>
           </div>
+        )}
+        {user && (
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="flex w-full items-center justify-center gap-1.5 rounded-[10px] border border-[rgba(61,36,21,0.14)] bg-[#fffaf1] py-1.5 text-[11px] font-bold text-[rgba(61,36,21,0.75)] transition hover:border-[color:var(--red)]/45 hover:bg-[color:var(--red)]/8 hover:text-[color:var(--red)] cursor-pointer"
+          >
+            <LogOut className="h-3 w-3" aria-hidden="true" />
+            Sign out
+          </button>
         )}
       </div>
     </div>

@@ -260,6 +260,13 @@ export function ExplorePanel({
       .finally(() => setMenuLoading(false));
   }, []);
 
+  // Re-fetch currently open restaurant menu immediately when user updates diet or allergies
+  useEffect(() => {
+    if (selectedRestId) {
+      openMenu(selectedRestId);
+    }
+  }, [selectedRestId, openMenu, user.diet, user.allergens.join(",")]);
+
   const handleAddDish = async (dish: MenuDish) => {
     setAddingDishId(dish.dish_id);
     setCartNotice(null);
@@ -708,6 +715,16 @@ export function ExplorePanel({
         ) : (
           /* Restaurant Discovery Grid */
           <section className="space-y-4">
+            {user.allergens.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[color:var(--red)]/30 bg-[color:var(--red)]/8 px-3.5 py-2 text-[11.5px] text-[color:var(--red-deep)]">
+                <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  <strong>Allergy Shield active:</strong> Blocking all dishes containing{" "}
+                  <strong>{user.allergens.map((a) => a.replace("_", " ")).join(", ")}</strong>{" "}
+                  across all {restaurants.length} restaurants in {selectedCity}.
+                </span>
+              </div>
+            )}
             {/* Search, Sort & Open Toggle */}
             <div className="flex flex-wrap items-center gap-2.5">
               <div className="relative flex-1 min-w-[200px]">
