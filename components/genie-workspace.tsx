@@ -13,7 +13,6 @@ import {
 } from "@/src/lib/firebase/client";
 import { AuthProfileModal, type ClientUser } from "./auth-profile-modal";
 import { CartSidebar, type CartSidebarData } from "./cart-sidebar";
-import { DemoPresetsBar } from "./demo-presets-bar";
 import { ExplorePanel } from "./explore-panel";
 import { GenieMarkdown } from "./genie-markdown";
 import { GenieThinkingCard } from "./genie-thinking-card";
@@ -528,16 +527,7 @@ export function GenieWorkspace({
             <div ref={scrollEndRef} />
           </div>
 
-          {/* One-Click Eval & Demo Presets Bar */}
-          {user && (
-            <DemoPresetsBar
-              city={user.city}
-              disabled={isBusy}
-              onSelectPrompt={(prompt) => handleSend(prompt)}
-            />
-          )}
-
-          {/* Weather & IST Suggestions Bar */}
+          {/* Suggested Dish Chips */}
           {user && (
             <WeatherBar
               city={user.city}
