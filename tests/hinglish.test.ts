@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseHinglishIntent } from "@/src/domain/hinglish";
+import { isVoiceStopCommand, parseHinglishIntent } from "@/src/domain/hinglish";
 
 describe("hinglish parser", () => {
   it("extracts canonical diet, allergen, spice, and budget constraints from Hinglish", () => {
@@ -26,5 +26,24 @@ describe("hinglish parser", () => {
 
     const swap = parseHinglishIntent("paneer wala badal do");
     expect(swap.isSwap).toBe(true);
+  });
+
+  it("parses English/Hinglish ordinals, separates checkout vs confirmation, and detects stop commands", () => {
+    expect(parseHinglishIntent("pehla wala add karo").selectedOrdinal).toBe(1);
+    expect(parseHinglishIntent("dusra add karo").selectedOrdinal).toBe(2);
+    expect(parseHinglishIntent("add number 2").selectedOrdinal).toBe(2);
+    expect(parseHinglishIntent("teesra wala").selectedOrdinal).toBe(3);
+
+    const checkout = parseHinglishIntent("order kar do");
+    expect(checkout.isCheckoutIntent).toBe(true);
+    expect(checkout.isConfirmation).toBe(false);
+
+    const confirm = parseHinglishIntent("haan confirm karo");
+    expect(confirm.isConfirmation).toBe(true);
+
+    expect(isVoiceStopCommand("stop")).toBe(true);
+    expect(isVoiceStopCommand("band karo")).toBe(true);
+    expect(isVoiceStopCommand("voice band karo")).toBe(true);
+    expect(isVoiceStopCommand("add number 2")).toBe(false);
   });
 });

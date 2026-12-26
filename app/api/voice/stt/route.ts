@@ -73,7 +73,12 @@ export async function POST(req: Request) {
     const upstream = new FormData();
     upstream.append("file", audio, "speech.webm");
     upstream.append("model", "whisper-large-v3-turbo");
+    upstream.append(
+      "prompt",
+      "Twiggy Genie food order in Hinglish: paneer biryani, veg dum biryani, bina pyaaz lehsun, chatpata, add to cart, pehla wala, dusra add karo, order kar do, checkout, haan confirm karo.",
+    );
     upstream.append("response_format", "json");
+    upstream.append("temperature", "0");
 
     const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
       method: "POST",

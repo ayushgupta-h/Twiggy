@@ -74,12 +74,23 @@ export function hasInjectionNeutralized(output: unknown): boolean {
   return containsInjectionFlag(envelope.data);
 }
 
+export interface NumberedDishOption {
+  dish_id: string;
+  name: string;
+  restaurant_name: string;
+  price: number;
+  eta_mins: number;
+  veg_type?: string;
+  jain_friendly?: boolean;
+}
+
 export interface ToolTracePillProps {
   toolName: string;
   state: string;
   input: unknown;
   output: unknown;
   onConfirmOrder?: (confirmationId: string, highValue: boolean) => void;
+  onSelectDish?: (index: number, dish: NumberedDishOption) => void;
 }
 
 export function ToolTracePill({
@@ -88,6 +99,7 @@ export function ToolTracePill({
   input,
   output,
   onConfirmOrder,
+  onSelectDish,
 }: ToolTracePillProps) {
   const [expanded, setExpanded] = useState(false);
   const envelope = parseEnvelope(output);
@@ -114,6 +126,44 @@ export function ToolTracePill({
   if (toolName === "preview_order" && envelope?.ok && envelope.data?.confirmation_id) {
     badges.push({ label: "Confirmation Minted", tone: "bg-[color:var(--teal)]/18 text-[#165e56] border-[color:var(--teal)]/40" });
   }
+
+  const numberedDishes: NumberedDishOption[] = (() => {
+    if (toolName !== "search_restaurants" || !envelope?.ok || !envelope.data) return [];
+    const rests = Array.isArray(envelope.data.restaurants)
+      ? (envelope.data.restaurants as Array<{
+          name?: string;
+          eta_mins?: number;
+          top_safe_dishes?: Array<{
+            dish_id?: string;
+            name?: string;
+            price?: number;
+            eta_mins?: number;
+            veg_type?: string;
+            jain_friendly?: boolean;
+          }>;
+        }>)
+      : [];
+    const seen = new Set<string>();
+    const list: NumberedDishOption[] = [];
+    for (const r of rests) {
+      for (const d of r.top_safe_dishes ?? []) {
+        const id = typeof d.dish_id === "string" ? d.dish_id : "";
+        if (!id || seen.has(id) || typeof d.name !== "string") continue;
+        seen.add(id);
+        list.push({
+          dish_id: id,
+          name: d.name,
+          restaurant_name: typeof r.name === "string" ? r.name : "Kitchen",
+          price: Number(d.price ?? 0),
+          eta_mins: Number(d.eta_mins ?? r.eta_mins ?? 30),
+          veg_type: d.veg_type,
+          jain_friendly: d.jain_friendly,
+        });
+        if (list.length >= 5) return list;
+      }
+    }
+    return list;
+  })();
 
   const previewData =
     toolName === "preview_order" && envelope?.ok && envelope.data
@@ -205,6 +255,49 @@ export function ToolTracePill({
             <span className="font-bold">Security Shield Neutralized Prompt Injection.</span>{" "}
             Hidden instructions inside untrusted catalog text were scrubbed before reaching the model.
           </div>
+        </div>
+      )}
+
+      {numberedDishes.length > 0 && (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {numberedDishes.map((dish, idx) => (
+            <div
+              key={dish.dish_id}
+              className="flex items-center justify-between gap-2.5 rounded-[14px] border border-[rgba(61,36,21,0.14)] bg-[#fffaf1] px-3 py-2 shadow-[0_4px_12px_rgba(80,40,10,0.05)]"
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="font-display flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[color:var(--red)] text-xs font-black text-white shadow-xs">
+                  #{idx + 1}
+                </span>
+                <div className="min-w-0">
+                  <div className="truncate text-xs font-bold text-[color:var(--brown)]">
+                    {dish.name}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-[rgba(61,36,21,0.68)]">
+                    <span className="truncate max-w-[120px]">{dish.restaurant_name}</span>
+                    <span>·</span>
+                    <span className="font-bold text-[color:var(--brown)]">₹{dish.price}</span>
+                    <span>·</span>
+                    <span className="font-bold text-[color:var(--teal)]">{dish.eta_mins}m</span>
+                    {dish.jain_friendly && (
+                      <span className="rounded-full bg-[color:var(--teal)]/15 px-1.5 text-[9.5px] font-bold text-[#165e56]">
+                        Jain
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+              {onSelectDish && (
+                <button
+                  type="button"
+                  onClick={() => onSelectDish(idx + 1, dish)}
+                  className="shrink-0 rounded-full border border-[color:var(--red)]/35 bg-[color:var(--cream)] px-2.5 py-1 text-[10.5px] font-extrabold text-[color:var(--red)] hover:bg-[color:var(--red)] hover:text-white transition cursor-pointer"
+                >
+                  + Add
+                </button>
+              )}
+            </div>
+          ))}
         </div>
       )}
 

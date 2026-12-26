@@ -11,6 +11,11 @@ import {
   isFirebaseBrowserConfigured,
   signOutFirebase,
 } from "@/src/lib/firebase/client";
+import { isVoiceStopCommand } from "@/src/domain/hinglish";
+import {
+  buildVoiceReplySummary,
+  type VoiceToolSummary,
+} from "@/src/domain/speech";
 import { AuthProfileModal, type ClientUser } from "./auth-profile-modal";
 import { CartSidebar, type CartSidebarData } from "./cart-sidebar";
 import { ExplorePanel } from "./explore-panel";
@@ -22,9 +27,12 @@ import { Sparkle } from "./landing/Sparkle";
 import { hasInjectionNeutralized, ToolTracePill } from "./tool-trace-pill";
 import {
   speakTextWithFallback,
+  speakWithIndianWebSpeech,
   stopActiveSpeech,
+  useVoiceFlow,
   VoiceControls,
 } from "./voice-controls";
+import { VoiceFlowBar } from "./voice-flow-bar";
 import { WeatherBar } from "./weather-bar";
 import { WorkspaceTabs, type WorkspaceTab } from "./workspace-tabs";
 
@@ -96,12 +104,78 @@ export function GenieWorkspace({
   }, []);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const lastSpokenMsgIdRef = useRef<string | null>(null);
+  const autoListenTimerRef = useRef<number | null>(null);
+  const lastSyncedToolCountRef = useRef(0);
+  const isBusyRef = useRef(false);
+  const userRef = useRef<ClientUser | null>(initialUser);
+  const voiceEnabledRef = useRef(false);
 
   const { messages, sendMessage, status, error, setMessages } = useChat({
     transport: new DefaultChatTransport({ api: "/api/chat" }),
   });
 
   const isBusy = status === "streaming" || status === "submitted";
+
+  useEffect(() => {
+    isBusyRef.current = isBusy;
+  }, [isBusy]);
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+  useEffect(() => {
+    voiceEnabledRef.current = voiceEnabled;
+  }, [voiceEnabled]);
+  useEffect(() => {
+    return () => {
+      if (autoListenTimerRef.current !== null) {
+        window.clearTimeout(autoListenTimerRef.current);
+      }
+    };
+  }, []);
+
+  const clearAutoListen = useCallback(() => {
+    if (autoListenTimerRef.current !== null) {
+      window.clearTimeout(autoListenTimerRef.current);
+      autoListenTimerRef.current = null;
+    }
+  }, []);
+
+  const handleVoiceBargeIn = useCallback(() => {
+    clearAutoListen();
+    stopActiveSpeech(audioRef);
+  }, [clearAutoListen]);
+
+  const handleSendRef = useRef<(text: string) => void>(() => {});
+  const endVoiceRef = useRef<() => void>(() => {});
+
+  const handleVoiceTranscript = useCallback((text: string) => {
+    if (isVoiceStopCommand(text)) {
+      endVoiceRef.current();
+      return;
+    }
+    handleSendRef.current(text);
+  }, []);
+
+  const voiceFlow = useVoiceFlow({
+    onTranscript: handleVoiceTranscript,
+    onBargeIn: handleVoiceBargeIn,
+  });
+
+  useEffect(() => {
+    endVoiceRef.current = voiceFlow.endVoiceMode;
+  }, [voiceFlow.endVoiceMode]);
+
+  const continuousVoiceRef = useRef(false);
+  useEffect(() => {
+    continuousVoiceRef.current = voiceFlow.continuousMode;
+  }, [voiceFlow.continuousMode]);
+
+  // Keep VoiceFlowBar in "thinking" while the agent streams
+  useEffect(() => {
+    if (isBusy && (voiceFlow.continuousMode || voiceFlow.flowState === "transcribing")) {
+      voiceFlow.setFlowState("thinking");
+    }
+  }, [isBusy, voiceFlow]);
 
   const activeToolName = (() => {
     const last = messages[messages.length - 1];
@@ -188,37 +262,113 @@ export function GenieWorkspace({
     };
   }, [user, refreshSidebar]);
 
+  // Immediately refresh Live Cart & Orders whenever add_to_cart / place_order / cancel_order finishes
   useEffect(() => {
-    if (status === "ready" && user && messages.length > 0) {
-      refreshSidebar();
-
-      if (voiceEnabled) {
-        const last = messages[messages.length - 1];
-        if (last && last.role === "assistant" && last.id !== lastSpokenMsgIdRef.current) {
-          lastSpokenMsgIdRef.current = last.id;
-          const text = last.parts
-            .filter((p): p is { type: "text"; text: string } => p.type === "text")
-            .map((p) => p.text)
-            .join(" ");
-          if (text.trim()) {
-            speakTextWithFallback(text, audioRef);
+    if (!user) return;
+    let completedMutatingTools = 0;
+    for (const msg of messages) {
+      if (msg.role !== "assistant") continue;
+      for (const part of msg.parts) {
+        if (part.type.startsWith("tool-") || part.type === "dynamic-tool") {
+          const p = part as { type: string; toolName?: string; state?: string };
+          const name = p.toolName ?? part.type.replace(/^tool-/, "");
+          if (
+            p.state === "output-available" &&
+            (name === "add_to_cart" || name === "place_order" || name === "cancel_order")
+          ) {
+            completedMutatingTools += 1;
           }
         }
       }
     }
-  }, [status, messages, user, voiceEnabled, refreshSidebar]);
+    if (completedMutatingTools !== lastSyncedToolCountRef.current) {
+      lastSyncedToolCountRef.current = completedMutatingTools;
+      void refreshSidebar();
+    }
+  }, [messages, user, refreshSidebar]);
+
+  useEffect(() => {
+    if (status === "ready" && user && messages.length > 0) {
+      void refreshSidebar();
+
+      const last = messages[messages.length - 1];
+      if (!last || last.role !== "assistant" || last.id === lastSpokenMsgIdRef.current) {
+        return;
+      }
+      lastSpokenMsgIdRef.current = last.id;
+
+      const text = last.parts
+        .filter((p): p is { type: "text"; text: string } => p.type === "text")
+        .map((p) => p.text)
+        .join(" ");
+      const toolSummaries: VoiceToolSummary[] = [];
+      for (const part of last.parts) {
+        if (part.type.startsWith("tool-") || part.type === "dynamic-tool") {
+          const p = part as { type: string; toolName?: string; output?: unknown };
+          toolSummaries.push({
+            toolName: p.toolName ?? part.type.replace(/^tool-/, ""),
+            output: p.output,
+          });
+        }
+      }
+
+      const scheduleAutoListen = () => {
+        if (!continuousVoiceRef.current) {
+          voiceFlow.setFlowState("idle");
+          return;
+        }
+        clearAutoListen();
+        autoListenTimerRef.current = window.setTimeout(() => {
+          if (continuousVoiceRef.current && !isBusyRef.current) {
+            voiceFlow.startListening();
+          }
+        }, 350);
+      };
+
+      if (voiceEnabledRef.current) {
+        const spokenSummary = buildVoiceReplySummary(text, toolSummaries);
+        if (spokenSummary) {
+          voiceFlow.setFlowState("speaking");
+          speakWithIndianWebSpeech(spokenSummary, () => {
+            scheduleAutoListen();
+          });
+          return;
+        }
+      }
+
+      if (continuousVoiceRef.current) {
+        scheduleAutoListen();
+      } else if (voiceFlow.flowState === "thinking") {
+        voiceFlow.setFlowState("idle");
+      }
+    }
+  }, [status, messages, user, refreshSidebar, clearAutoListen, voiceFlow]);
+
+  useEffect(() => {
+    if (error && !continuousVoiceRef.current) {
+      voiceFlow.setFlowState("idle");
+    }
+  }, [error, voiceFlow]);
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, status]);
 
-  const handleSend = (text: string) => {
-    const trimmed = text.trim();
-    if (!trimmed || isBusy || !user) return;
-    stopActiveSpeech(audioRef);
-    setInput("");
-    void sendMessage({ text: trimmed });
-  };
+  const handleSend = useCallback(
+    (text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed || isBusyRef.current || !userRef.current) return;
+      clearAutoListen();
+      stopActiveSpeech(audioRef);
+      setInput("");
+      void sendMessage({ text: trimmed });
+    },
+    [clearAutoListen, sendMessage],
+  );
+
+  useEffect(() => {
+    handleSendRef.current = handleSend;
+  }, [handleSend]);
 
   const switchToChatWithPrompt = (prompt: string) => {
     setActiveTab("chat");
@@ -455,6 +605,11 @@ export function GenieWorkspace({
                                       : `Yes, confirmed! Please place order with confirmation_id ${confId}.`,
                                   )
                                 }
+                                onSelectDish={(num, dish) =>
+                                  handleSend(
+                                    `Add number ${num} (${dish.name}, dish_id ${dish.dish_id}) to my cart.`,
+                                  )
+                                }
                               />
                               {placedOrderId && (
                                 <div className="mt-2">
@@ -536,6 +691,25 @@ export function GenieWorkspace({
             />
           )}
 
+          {/* Live Hands-Free Voice Flow Bar */}
+          <VoiceFlowBar
+            state={voiceFlow.flowState}
+            levels={voiceFlow.levels}
+            interimTranscript={voiceFlow.interimTranscript}
+            sttEngine={voiceFlow.sttEngine}
+            continuousMode={voiceFlow.continuousMode}
+            muted={!voiceEnabled}
+            onInterrupt={() => {
+              handleVoiceBargeIn();
+              if (voiceFlow.continuousMode) {
+                voiceFlow.startListening();
+              } else {
+                voiceFlow.setFlowState("idle");
+              }
+            }}
+            onEndVoice={() => voiceFlow.endVoiceMode()}
+          />
+
           {/* Composer */}
           <form
             onSubmit={(e) => {
@@ -547,11 +721,21 @@ export function GenieWorkspace({
             <VoiceControls
               voiceEnabled={voiceEnabled}
               onToggleVoice={() => {
-                if (voiceEnabled) stopActiveSpeech(audioRef);
+                if (voiceEnabled) {
+                  stopActiveSpeech(audioRef);
+                  if (voiceFlow.flowState === "speaking") {
+                    if (voiceFlow.continuousMode) {
+                      voiceFlow.startListening();
+                    } else {
+                      voiceFlow.setFlowState("idle");
+                    }
+                  }
+                }
                 setVoiceEnabled((v) => !v);
               }}
-              onBargeIn={() => stopActiveSpeech(audioRef)}
-              onTranscript={(text) => handleSend(text)}
+              continuousMode={voiceFlow.continuousMode}
+              flowState={voiceFlow.flowState}
+              onToggleContinuous={() => voiceFlow.toggleContinuousMode()}
             />
             <input
               type="text"

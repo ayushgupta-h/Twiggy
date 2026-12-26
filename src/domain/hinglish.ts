@@ -8,7 +8,9 @@ export interface HinglishParseResult {
   minSpice?: number;
   maxSpice?: number;
   quantityOverride?: number;
+  selectedOrdinal?: number;
   maxPrice?: number;
+  isCheckoutIntent: boolean;
   isConfirmation: boolean;
   isRemoval: boolean;
   isSwap: boolean;
@@ -105,6 +107,42 @@ function hasWord(text: string, term: string): boolean {
   return new RegExp(`\\b${escapeRegExp(term)}\\b`, "i").test(text);
 }
 
+const ORDINAL_PATTERNS: Array<{ ordinal: number; pattern: RegExp }> = [
+  {
+    ordinal: 1,
+    pattern: /\b(?:pehla\s+wala|pehla|pehle|ek\s+number|number\s*(?:one|1)|1st|first)\b|#1\b/i,
+  },
+  {
+    ordinal: 2,
+    pattern: /\b(?:dusra\s+wala|doosra\s+wala|dusra|doosra|do\s+number|number\s*(?:two|2)|2nd|second)\b|#2\b/i,
+  },
+  {
+    ordinal: 3,
+    pattern: /\b(?:teesra\s+wala|tisra\s+wala|teesra|tisra|teen\s+number|number\s*(?:three|3)|3rd|third)\b|#3\b/i,
+  },
+  {
+    ordinal: 4,
+    pattern: /\b(?:chautha\s+wala|chautha|char\s+number|number\s*(?:four|4)|4th|fourth)\b|#4\b/i,
+  },
+  {
+    ordinal: 5,
+    pattern: /\b(?:paanchwa\s+wala|panchwa\s+wala|paanchwa|panchwa|paanch\s+number|number\s*(?:five|5)|5th|fifth)\b|#5\b/i,
+  },
+];
+
+export function isVoiceStopCommand(rawText: string): boolean {
+  const cleaned = rawText
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?,]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return false;
+  return /^(?:stop|stop listening|stop voice|voice off|band karo|band kar do|voice band karo|exit voice|chup|ruko)$/.test(
+    cleaned,
+  );
+}
+
 /**
  * Deterministic Hinglish-to-canonical constraint normalizer.
  * Guides Genie to respond in Hinglish while keeping every MCP tool call
@@ -191,6 +229,15 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     }
   }
 
+  let selectedOrdinal: number | undefined;
+  for (const entry of ORDINAL_PATTERNS) {
+    if (entry.pattern.test(text)) {
+      selectedOrdinal = entry.ordinal;
+      hints.push(`selected_ordinal=#${entry.ordinal}`);
+      break;
+    }
+  }
+
   let maxPrice: number | undefined;
   const priceMatch =
     /(?:(?:under|below|max|less than)\s*(?:₹|rs\.?|inr)?\s*(\d{2,5}))|(?:(\d{2,5})\s*(?:ke\s+andar|tak|rupaye\s+tak|rs\s+tak|budget))/i.exec(
@@ -202,13 +249,18 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     hints.push(`max_price=${maxPrice}`);
   }
 
+  const isCheckoutIntent =
+    /\b(?:order\s+it|order\s+kar\s*do|checkout|check\s+out|preview\s+order|bill\s+bana\s*do)\b/i.test(
+      text,
+    );
   const isConfirmation =
-    /\b(?:haan\s+order\s+kar\s*do|order\s+kar\s*do|confirm\s+kar\s*do|pakka|theek\s+hai\s+order\s+karo|haan\s+pakka|haan\s+confirm|yes\s+confirm|confirm\s+order|place\s+order)\b/i.test(
+    /\b(?:confirm\s+order|haan\s+confirm(?:\s+karo|\s+kar\s*do)?|confirm\s+karo|confirm\s+kar\s*do|yes\s+confirm|haan\s+order\s+kar\s*do|pakka|haan\s+pakka|confirm\s+high\s+value|place\s+order)\b/i.test(
       text,
     );
   const isRemoval = /\b(?:hata\s*do|nikal\s*do|remove\s+kar\s*do|cancel\s+kar\s*do)\b/i.test(text);
   const isSwap = /\b(?:badal\s*do|replace\s+kar\s*do|change\s+kar\s*do|swap)\b/i.test(text);
 
+  if (isCheckoutIntent) hints.push("checkout_preview_intent=true");
   if (isConfirmation) hints.push("user_confirmation_intent=true");
   if (isRemoval) hints.push("removal_intent=true");
   if (isSwap) hints.push("swap_intent=true");
@@ -221,7 +273,9 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     minSpice,
     maxSpice,
     quantityOverride,
+    selectedOrdinal,
     maxPrice,
+    isCheckoutIntent,
     isConfirmation,
     isRemoval,
     isSwap,

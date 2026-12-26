@@ -60,3 +60,135 @@ export function formatForSpeech(markdown: string): string {
 
   return summary;
 }
+
+export interface VoiceToolSummary {
+  toolName: string;
+  output: unknown;
+}
+
+function unwrapMcpEnvelope(output: unknown): {
+  ok?: boolean;
+  data?: Record<string, unknown>;
+} | null {
+  if (!output || typeof output !== "object") return null;
+  const obj = output as Record<string, unknown>;
+  if (
+    "structuredContent" in obj &&
+    obj.structuredContent &&
+    typeof obj.structuredContent === "object"
+  ) {
+    return obj.structuredContent as { ok?: boolean; data?: Record<string, unknown> };
+  }
+  if ("ok" in obj) {
+    return obj as { ok?: boolean; data?: Record<string, unknown> };
+  }
+  if (Array.isArray(obj.content)) {
+    const first = obj.content[0] as { text?: string } | undefined;
+    if (first?.text) {
+      try {
+        return JSON.parse(first.text) as { ok?: boolean; data?: Record<string, unknown> };
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+function spaceOrderCode(code: string): string {
+  return code.replace(/\b([A-Z]{2,4})-(\d{3,6})\b/g, (_m, p: string, d: string) => {
+    return `${p.split("").join(" ")}, ${d.split("").join(" ")}`;
+  });
+}
+
+/**
+ * Generates a crisp 2-3 sentence spoken summary tailored to the latest
+ * successful MCP tool result for hands-free Voice Ordering mode.
+ */
+export function buildVoiceReplySummary(
+  assistantText: string,
+  toolParts: VoiceToolSummary[],
+): string {
+  for (let i = toolParts.length - 1; i >= 0; i--) {
+    const part = toolParts[i];
+    if (!part) continue;
+    const env = unwrapMcpEnvelope(part.output);
+    if (!env || env.ok !== true || !env.data) continue;
+    const data = env.data;
+
+    if (part.toolName === "place_order") {
+      const orderCode =
+        typeof data.order_code === "string"
+          ? spaceOrderCode(data.order_code)
+          : "your order";
+      const restName =
+        typeof data.restaurant_name === "string" ? data.restaurant_name : "the kitchen";
+      const pricing = (data.pricing ?? {}) as { grand_total?: number };
+      const grandTotal = pricing.grand_total ?? data.grand_total;
+      const eta = typeof data.eta_mins === "number" ? data.eta_mins : 30;
+      const totalClause = grandTotal !== undefined ? ` for Rs. ${grandTotal}` : "";
+      return `Order confirmed! Your order ${orderCode} from ${restName}${totalClause} is placed, arriving in about ${eta} minutes.`;
+    }
+
+    if (part.toolName === "preview_order") {
+      const rest = (data.restaurant ?? {}) as { name?: string };
+      const restName = typeof rest.name === "string" ? rest.name : "the restaurant";
+      const pricing = (data.pricing ?? {}) as { grand_total?: number };
+      const grandTotal = pricing.grand_total ?? 0;
+      const eta = typeof data.eta_mins === "number" ? data.eta_mins : 30;
+      if (data.requires_high_value_ack === true) {
+        return `Your total from ${restName} is Rs. ${grandTotal}, which is above Rs. 2000, arriving in ${eta} minutes. Say 'Confirm order' or 'Haan confirm karo' to confirm this high-value order.`;
+      }
+      return `Your total from ${restName} is Rs. ${grandTotal}, arriving in ${eta} minutes. Say 'Confirm order' or 'Haan confirm karo' to place it.`;
+    }
+
+    if (part.toolName === "add_to_cart") {
+      const added = (data.added_item ?? data.item ?? {}) as { name?: string };
+      const items = Array.isArray(data.items)
+        ? (data.items as Array<{ name?: string }>)
+        : [];
+      const dishName =
+        (typeof added.name === "string" && added.name) ||
+        items[items.length - 1]?.name ||
+        "the item";
+      const pricing = (data.pricing ?? {}) as { grand_total?: number };
+      const grandTotal = pricing.grand_total;
+      const totalClause =
+        grandTotal !== undefined ? ` Total is Rs. ${grandTotal}.` : "";
+      return `Added ${dishName} to your cart.${totalClause} Want anything else, or should I preview the order?`;
+    }
+
+    if (part.toolName === "search_restaurants") {
+      const rests = Array.isArray(data.restaurants)
+        ? (data.restaurants as Array<{
+            top_safe_dishes?: Array<{ dish_id?: string; name?: string; price?: number }>;
+          }>)
+        : [];
+      const seen = new Set<string>();
+      const dishes: Array<{ name: string; price: number }> = [];
+      for (const r of rests) {
+        for (const d of r.top_safe_dishes ?? []) {
+          const id = typeof d.dish_id === "string" ? d.dish_id : "";
+          if (!id || seen.has(id) || typeof d.name !== "string") continue;
+          seen.add(id);
+          dishes.push({ name: d.name, price: Number(d.price ?? 0) });
+        }
+      }
+      if (dishes.length > 0) {
+        const d1 = dishes[0]!;
+        const d2 = dishes[1];
+        const d3 = dishes[2];
+        const parts = [`Number 1 is ${d1.name} for Rs. ${d1.price}`];
+        if (d2) parts.push(`Number 2 is ${d2.name} for Rs. ${d2.price}`);
+        if (d3) parts.push(`and Number 3 is ${d3.name} for Rs. ${d3.price}`);
+        const joined =
+          parts.length === 3
+            ? `${parts[0]}, ${parts[1]}, ${parts[2]}`
+            : parts.join(", ");
+        return `I found ${dishes.length} options. ${joined}. Which one should I add?`;
+      }
+    }
+  }
+
+  return formatForSpeech(assistantText);
+}
