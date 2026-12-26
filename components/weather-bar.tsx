@@ -47,20 +47,18 @@ export function WeatherBar({
   if (suggestions.length === 0) return null;
 
   return (
-    <div className="border-t border-[rgba(61,36,21,0.12)] bg-[color:var(--cream)] px-4 py-2">
-      <div className="flex flex-wrap gap-1.5">
-        {suggestions.map((s) => (
-          <button
-            key={s.dish_id}
-            type="button"
-            onClick={() => onPickSuggestion(s.prompt)}
-            title={s.rationale}
-            className="rounded-full border border-[rgba(61,36,21,0.18)] bg-[#fffaf1] px-3 py-1 text-[11px] font-semibold text-[color:var(--brown)] hover:border-[color:var(--red)] hover:bg-[color:var(--cream-soft)] transition cursor-pointer"
-          >
-            {s.dish_name}
-          </button>
-        ))}
-      </div>
+    <div className="mb-2.5 flex flex-wrap items-center justify-center gap-2">
+      {suggestions.map((s) => (
+        <button
+          key={s.dish_id}
+          type="button"
+          onClick={() => onPickSuggestion(s.prompt)}
+          title={s.rationale}
+          className="rounded-full border border-[rgba(61,36,21,0.15)] bg-[#fffaf1] px-3 py-1 text-[11.5px] font-semibold text-[color:var(--brown)] shadow-[0_1px_3px_rgba(80,40,10,0.04)] hover:border-[color:var(--red)]/50 hover:bg-white transition cursor-pointer"
+        >
+          {s.dish_name}
+        </button>
+      ))}
     </div>
   );
 }

@@ -5,7 +5,23 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
-import { Check, Copy, LogOut, Send, ShieldCheck, Sparkles, User, Volume2 } from "lucide-react";
+import {
+  Check,
+  Compass,
+  Copy,
+  LogOut,
+  Menu,
+  MessageCircle,
+  Plus,
+  ReceiptText,
+  Send,
+  ShieldCheck,
+  ShoppingCart,
+  Sparkles,
+  User,
+  Volume2,
+  X,
+} from "lucide-react";
 import {
   consumeGoogleRedirectResult,
   isFirebaseBrowserConfigured,
@@ -34,7 +50,7 @@ import {
 } from "./voice-controls";
 import { VoiceFlowBar } from "./voice-flow-bar";
 import { WeatherBar } from "./weather-bar";
-import { WorkspaceTabs, type WorkspaceTab } from "./workspace-tabs";
+import type { WorkspaceTab } from "./workspace-tabs";
 
 const STARTER_PROMPTS = [
   "Order something spicy under ₹300 that arrives in 30 minutes",
@@ -76,6 +92,19 @@ export function GenieWorkspace({
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [weatherRefreshKey, setWeatherRefreshKey] = useState(0);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+  const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setCartDrawerOpen(false);
+        setMobileSidebarOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const copyResetTimerRef = useRef<number | null>(null);
@@ -377,8 +406,58 @@ export function GenieWorkspace({
 
   const handleTabChange = (tab: WorkspaceTab) => {
     setActiveTab(tab);
+    setMobileSidebarOpen(false);
     if (tab === "orders" && user) {
       void refreshSidebar();
+    }
+  };
+
+  const handleNewChat = () => {
+    clearAutoListen();
+    stopActiveSpeech(audioRef);
+    voiceFlow.endVoiceMode();
+    setMessages([]);
+    setInput("");
+    setActiveTab("chat");
+    setMobileSidebarOpen(false);
+  };
+
+  const cartItemCount =
+    cart?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
+  const cartGrandTotal = cart?.pricing.grand_total ?? 0;
+
+  const formatSidebarOrderStatus = (status: string) => {
+    switch (status) {
+      case "DELIVERED":
+        return {
+          label: "Delivered",
+          cls: "bg-[color:var(--teal)]/18 text-[#165e56]",
+        };
+      case "CANCELLED":
+        return {
+          label: "Cancelled",
+          cls: "bg-[color:var(--red)]/12 text-[color:var(--red-deep)]",
+        };
+      case "OUT_FOR_DELIVERY":
+        return {
+          label: "On the way",
+          cls: "bg-[color:var(--yellow)]/35 text-[color:var(--rust)]",
+        };
+      case "PREPARING":
+        return {
+          label: "Preparing",
+          cls: "bg-[color:var(--orange)]/18 text-[color:var(--rust)]",
+        };
+      case "ACCEPTED":
+        return {
+          label: "Accepted",
+          cls: "bg-[color:var(--orange)]/15 text-[color:var(--rust)]",
+        };
+      default:
+        return {
+          label: "Placed",
+          cls: "bg-[color:var(--yellow)]/28 text-[color:var(--brown)]",
+        };
     }
   };
 
@@ -411,116 +490,308 @@ export function GenieWorkspace({
     refreshSidebar();
   };
 
-  return (
-    <div className="twiggy-app flex h-screen flex-col">
-      {/* Header */}
-      <header className="flex h-15 shrink-0 items-center justify-between border-b border-[rgba(61,36,21,0.16)] bg-[color:var(--cream)] px-4 sm:px-6">
+  const renderSidebarContent = () => (
+    <div className="flex h-full flex-col bg-[color:var(--cream-soft)]">
+      {/* Brand Row */}
+      <div className="flex h-14 shrink-0 items-center justify-between border-b border-[rgba(61,36,21,0.1)] px-4">
         <Link href="/" className="flex items-center gap-2 hover:opacity-85 transition">
-          <span className="font-display text-[22px] leading-none text-[color:var(--red)] tracking-tight">
+          <span className="font-display text-[20px] leading-none tracking-tight text-[color:var(--brown)]">
             TWIGGY
           </span>
-          <span className="rounded-full bg-[color:var(--brown)] px-2.5 py-0.5 text-[10px] font-extrabold tracking-[0.14em] text-[color:var(--cream)]">
+          <span className="rounded-full border border-[rgba(61,36,21,0.14)] bg-[color:var(--cream)] px-2 py-0.5 text-[9.5px] font-extrabold tracking-[0.14em] text-[color:var(--rust)]">
             GENIE
           </span>
         </Link>
+        <button
+          type="button"
+          onClick={() => setMobileSidebarOpen(false)}
+          aria-label="Close navigation"
+          className="grid h-8 w-8 place-items-center rounded-full text-[color:var(--brown)] hover:bg-[color:var(--cream)] lg:hidden cursor-pointer"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
 
-        {user && (
-          <div className="flex items-center gap-2">
-            <div
-              title={
-                shieldNeutralizedCount > 0
-                  ? `${shieldNeutralizedCount} prompt-injection payload(s) neutralized by OWASP sanitizer`
-                  : "OWASP prompt-injection sanitizer is active on all catalog responses"
-              }
-              className={`hidden sm:flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
-                shieldNeutralizedCount > 0
-                  ? "border-[color:var(--wine)] bg-[color:var(--wine)] text-[color:var(--cream)]"
-                  : "border-[color:var(--teal)]/40 bg-[color:var(--teal)]/12 text-[#165e56]"
+      {/* + New Chat */}
+      <div className="px-3 pb-2 pt-3">
+        <button
+          type="button"
+          onClick={handleNewChat}
+          className="flex w-full items-center justify-center gap-1.5 rounded-[12px] border border-[rgba(61,36,21,0.16)] bg-[#fffaf1] py-2 text-xs font-semibold text-[color:var(--brown)] shadow-[0_2px_6px_rgba(80,40,10,0.04)] transition hover:border-[color:var(--red)]/45 hover:bg-white cursor-pointer"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          New Chat
+        </button>
+      </div>
+
+      {/* Primary Navigation */}
+      <nav className="space-y-0.5 px-2.5 py-1" aria-label="Workspace navigation">
+        {[
+          { id: "chat" as const, label: "Genie Chat", icon: MessageCircle },
+          { id: "explore" as const, label: "Explore", icon: Compass },
+          { id: "orders" as const, label: "Orders", icon: ReceiptText },
+        ].map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => handleTabChange(item.id)}
+              className={`flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-[13px] transition cursor-pointer ${
+                active
+                  ? "border-l-[3px] border-[color:var(--red)] bg-[#fffaf1] font-bold text-[color:var(--red)] shadow-[0_2px_8px_rgba(80,40,10,0.05)]"
+                  : "border-l-[3px] border-transparent font-medium text-[rgba(61,36,21,0.78)] hover:bg-[#fffaf1]/65 hover:text-[color:var(--brown)]"
               }`}
             >
-              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>
-                {shieldNeutralizedCount > 0
-                  ? `Security Shield · ${shieldNeutralizedCount} Blocked`
-                  : "Security Shield"}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowProfile(true)}
-              className="flex items-center gap-1.5 rounded-full border border-[rgba(61,36,21,0.22)] bg-[color:var(--cream-soft)] px-3 py-1.5 text-xs font-semibold text-[color:var(--brown)] shadow-xs hover:bg-[#fffaf1] cursor-pointer"
-            >
-              <ShieldCheck className="h-3.5 w-3.5 text-[color:var(--teal)]" />
-              <span>{user.city}</span>
-              <span className="text-[rgba(61,36,21,0.28)]">|</span>
-              <span className="uppercase">{user.diet}</span>
-              {user.allergens.length > 0 && (
-                <>
-                  <span className="text-[rgba(61,36,21,0.28)]">|</span>
-                  <span className="text-[color:var(--red)]">No {user.allergens.join(", ")}</span>
-                </>
+              <Icon className="h-4 w-4 shrink-0" />
+              <span>{item.label}</span>
+              {item.id === "orders" && activeOrderCount > 0 && (
+                <span className="ml-auto rounded-full bg-[color:var(--red)] px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                  {activeOrderCount}
+                </span>
               )}
-              <User className="h-3.5 w-3.5 ml-0.5 text-[rgba(61,36,21,0.6)]" />
             </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              title="Log out"
-              className="grid h-9 w-9 place-items-center rounded-full border border-[rgba(61,36,21,0.22)] bg-[color:var(--cream-soft)] text-[color:var(--brown)] hover:bg-[#fffaf1] cursor-pointer"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
+          );
+        })}
+      </nav>
+
+      {/* Recent Orders */}
+      <div className="mt-3 flex-1 overflow-y-auto border-t border-[rgba(61,36,21,0.1)] px-3.5 pb-3 pt-4">
+        <div className="mb-2 text-[10px] font-extrabold uppercase tracking-[0.14em] text-[rgba(61,36,21,0.52)]">
+          Recent Orders
+        </div>
+        {orders.length === 0 ? (
+          <p className="text-[11px] text-[rgba(61,36,21,0.48)]">
+            No orders yet. Start a chat to order safely.
+          </p>
+        ) : (
+          <div className="space-y-1.5">
+            {orders.slice(0, 6).map((o) => {
+              const badge = formatSidebarOrderStatus(o.status);
+              return (
+                <button
+                  key={o.order_id}
+                  type="button"
+                  onClick={() => handleTabChange("orders")}
+                  className="flex w-full items-center gap-1.5 rounded-[10px] px-2 py-1.5 text-left text-[11.5px] transition hover:bg-[#fffaf1] cursor-pointer"
+                >
+                  <span className="font-mono font-bold text-[color:var(--brown)]">
+                    {o.order_code}
+                  </span>
+                  <span className="text-[rgba(61,36,21,0.3)]">·</span>
+                  <span
+                    className={`truncate rounded-full px-2 py-0.5 text-[10px] font-bold ${badge.cls}`}
+                  >
+                    {badge.label}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         )}
-      </header>
+      </div>
 
-      {/* Workspace Tabs: Genie chat | Explore | Orders */}
-      <WorkspaceTabs
-        activeTab={activeTab}
-        onTabChange={handleTabChange}
-        activeOrderCount={activeOrderCount}
-      />
+      {/* Sidebar Bottom Footer */}
+      <div className="shrink-0 space-y-2 border-t border-[rgba(61,36,21,0.1)] p-3">
+        <button
+          type="button"
+          onClick={() => {
+            setMobileSidebarOpen(false);
+            setCartDrawerOpen(true);
+          }}
+          className="flex w-full items-center justify-center gap-2 rounded-[12px] border border-[rgba(61,36,21,0.16)] bg-[#fffaf1] px-3 py-2 text-xs font-semibold text-[color:var(--brown)] shadow-[0_2px_6px_rgba(80,40,10,0.04)] transition hover:border-[color:var(--red)]/50 hover:bg-white cursor-pointer"
+        >
+          <ShoppingCart className="h-3.5 w-3.5 text-[color:var(--brown)]" />
+          <span>
+            Cart ({cartItemCount} {cartItemCount === 1 ? "item" : "items"}
+            {cartItemCount > 0 ? ` · ₹${cartGrandTotal}` : ""})
+          </span>
+        </button>
 
-      {/* Main Split Layout */}
-      <div className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-[1fr_360px]">
-        {/* Chat Column (kept mounted so tab switches never drop history or streaming replies) */}
-        <main className={`${activeTab === "chat" ? "flex" : "hidden"} min-h-0 flex-col bg-[color:var(--cream)]`}>
-          <div className="flex-1 overflow-y-auto px-4 py-5 space-y-6 sm:px-6">
-            {messages.length === 0 && (
-              <div className="mx-auto mt-8 max-w-2xl text-center">
-                <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[color:var(--red)] shadow-[0_12px_28px_rgba(196,19,9,0.28)] ring-4 ring-[color:var(--cream-soft)]">
-                  <Sparkle size={28} color="var(--cream)" />
+        {user && (
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileSidebarOpen(false);
+                setShowProfile(true);
+              }}
+              title="Edit city, diet & allergen guardrails"
+              className="flex min-w-0 items-center gap-1.5 rounded-full px-2 py-1 text-[11.5px] font-semibold text-[color:var(--brown)] transition hover:bg-[#fffaf1] cursor-pointer"
+            >
+              <span
+                className="h-2 w-2 shrink-0 rounded-full bg-[color:var(--teal)]"
+                aria-hidden="true"
+              />
+              <span className="truncate">{user.city}</span>
+              <span className="text-[rgba(61,36,21,0.28)]">|</span>
+              <span className="uppercase">{user.diet}</span>
+            </button>
+
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSidebarOpen(false);
+                  setShowProfile(true);
+                }}
+                title="Profile & Guardrails"
+                className="grid h-7 w-7 place-items-center rounded-full text-[rgba(61,36,21,0.68)] hover:bg-[#fffaf1] hover:text-[color:var(--brown)] cursor-pointer"
+              >
+                <User className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                title="Log out"
+                className="grid h-7 w-7 place-items-center rounded-full text-[rgba(61,36,21,0.68)] hover:bg-[color:var(--red)]/10 hover:text-[color:var(--red)] cursor-pointer"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="twiggy-app flex h-screen overflow-hidden bg-[color:var(--cream)]">
+      {/* Desktop Left Sidebar */}
+      <aside className="hidden w-[252px] shrink-0 border-r border-[rgba(61,36,21,0.12)] lg:block">
+        {renderSidebarContent()}
+      </aside>
+
+      {/* Mobile Left Sidebar Drawer */}
+      {mobileSidebarOpen && (
+        <div
+          className="fixed inset-0 z-40 flex lg:hidden"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="fixed inset-0 bg-[#2b170c]/40 backdrop-blur-[2px]"
+            onClick={() => setMobileSidebarOpen(false)}
+          />
+          <aside className="relative z-10 h-full w-[264px] max-w-[82vw] border-r border-[rgba(61,36,21,0.16)] shadow-2xl">
+            {renderSidebarContent()}
+          </aside>
+        </div>
+      )}
+
+      {/* Right Main Stage */}
+      <div className="flex min-w-0 flex-1 flex-col bg-[color:var(--cream)]">
+        {/* Minimal Top Bar */}
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-[rgba(61,36,21,0.08)] px-4 sm:px-6">
+          <div className="flex items-center gap-2 lg:hidden">
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen(true)}
+              aria-label="Open navigation"
+              className="grid h-9 w-9 place-items-center rounded-full border border-[rgba(61,36,21,0.16)] bg-[#fffaf1] text-[color:var(--brown)] cursor-pointer"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+            <span className="font-display text-lg text-[color:var(--brown)]">
+              TWIGGY
+            </span>
+          </div>
+          <div className="hidden lg:block" />
+
+          {user && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowProfile(true)}
+                title={
+                  shieldNeutralizedCount > 0
+                    ? `${shieldNeutralizedCount} prompt-injection payload(s) neutralized by OWASP sanitizer`
+                    : "OWASP prompt-injection sanitizer and diet/allergen firewalls are active"
+                }
+                className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11.5px] font-bold transition cursor-pointer ${
+                  shieldNeutralizedCount > 0
+                    ? "border-[color:var(--wine)] bg-[color:var(--wine)] text-[color:var(--cream)]"
+                    : "border-[rgba(61,36,21,0.16)] bg-[#fffaf1] text-[color:var(--brown)] hover:border-[color:var(--teal)]/60"
+                }`}
+              >
+                <ShieldCheck
+                  className={`h-3.5 w-3.5 ${
+                    shieldNeutralizedCount > 0
+                      ? "text-[color:var(--cream)]"
+                      : "text-[color:var(--teal)]"
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>
+                  {shieldNeutralizedCount > 0
+                    ? `Security Shield · ${shieldNeutralizedCount}`
+                    : "Security Shield"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowProfile(true)}
+                title="Profile & Dietary Guardrails"
+                className="grid h-8 w-8 place-items-center rounded-full border border-[rgba(61,36,21,0.14)] bg-[#fffaf1] text-[color:var(--brown)] hover:border-[color:var(--red)]/45 cursor-pointer"
+              >
+                <User className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+        </header>
+
+        {/* Chat View (kept mounted so tab switches never drop history or streaming replies) */}
+        <main
+          className={`${activeTab === "chat" ? "flex" : "hidden"} min-h-0 flex-1 flex-col`}
+        >
+          <div className="flex-1 overflow-y-auto">
+            {messages.length === 0 ? (
+              <div className="mx-auto flex min-h-full max-w-[700px] flex-col items-center justify-center px-4 py-8 text-center">
+                <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-[color:var(--red)] shadow-[0_14px_30px_rgba(227,28,28,0.28)] ring-4 ring-[#fffaf1]">
+                  <Sparkle size={28} color="#fffaf1" />
                 </div>
-                <p className="text-[11px] font-extrabold tracking-[0.2em] text-[color:var(--orange)]">
+                <p className="text-[10.5px] font-extrabold tracking-[0.22em] text-[rgba(61,36,21,0.52)]">
                   MCP-NATIVE AI FOOD COMMERCE
                 </p>
-                <h2 className="font-display mt-2 text-[clamp(28px,4vw,42px)] leading-[1.05] text-[color:var(--brown)]">
-                  What Are You{" "}
-                  <span className="hl-pill text-[0.92em]">Craving</span>
+                <h2 className="font-display mt-2.5 text-[clamp(30px,4.2vw,44px)] leading-[1.08] tracking-tight text-[color:var(--brown)]">
+                  What are you{" "}
+                  <span className="inline-block rounded-[10px] bg-[color:var(--red)]/14 px-2.5 py-0.5 text-[color:var(--red)]">
+                    craving
+                  </span>
                   {user ? `, ${user.name.split(" ")[0]}?` : "?"}
                 </h2>
-                <p className="mx-auto mt-3 max-w-lg text-xs font-medium leading-relaxed text-[rgba(61,36,21,0.75)]">
+                <p className="mx-auto mt-3.5 max-w-md text-[12.5px] font-medium leading-relaxed text-[rgba(61,36,21,0.68)]">
                   Every search, cart mutation, and order flows through our stateless{" "}
-                  <code className="rounded-md bg-[color:var(--cream-soft)] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[color:var(--red-deep)] border border-[rgba(61,36,21,0.14)]">
+                  <code className="rounded-md border border-[rgba(61,36,21,0.14)] bg-[#fffaf1] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[color:var(--red-deep)]">
                     /mcp
                   </code>{" "}
-                  server with hard-coded diet, allergen, and confirmation guardrails.
+                  server with dietary, allergen, and confirmation guardrails.
                 </p>
-                <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
-                  {STARTER_PROMPTS.map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => handleSend(p)}
-                      className="twiggy-card group flex items-start gap-2.5 rounded-[18px] px-4 py-3 text-xs font-semibold text-[color:var(--brown)] hover:-translate-y-0.5 hover:border-[color:var(--red)]/45 hover:bg-[#fffaf1] transition cursor-pointer"
-                    >
-                      <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[color:var(--red)]" />
-                      <span>{p}</span>
-                    </button>
-                  ))}
+                <div className="mt-7 grid w-full max-w-[660px] grid-cols-1 gap-3 text-left sm:grid-cols-2">
+                  {STARTER_PROMPTS.map((p) => {
+                    const isCartPrompt = p.toLowerCase().includes("cart");
+                    return (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => handleSend(p)}
+                        className="flex items-start gap-2.5 rounded-[14px] border border-[rgba(61,36,21,0.14)] bg-[#fffaf1] px-4 py-3.5 text-[12.5px] font-medium leading-snug text-[color:var(--brown)] shadow-[0_3px_10px_rgba(80,40,10,0.04)] transition hover:-translate-y-0.5 hover:border-[color:var(--red)]/45 hover:bg-white cursor-pointer"
+                      >
+                        {isCartPrompt ? (
+                          <ShoppingCart className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[rgba(61,36,21,0.52)]" />
+                        ) : (
+                          <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[rgba(61,36,21,0.48)]" />
+                        )}
+                        <span>{p}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
-            )}
+            ) : (
+              <div className="mx-auto w-full max-w-[820px] space-y-6 px-4 py-6 sm:px-6">
 
             {messages.map((msg, msgIndex) => {
               if (msg.role === "user") {
@@ -680,94 +951,97 @@ export function GenieWorkspace({
             )}
 
             <div ref={scrollEndRef} />
+            <div className="h-2" />
+              </div>
+            )}
           </div>
 
-          {/* Suggested Dish Chips */}
-          {user && (
-            <WeatherBar
-              city={user.city}
-              refreshKey={weatherRefreshKey}
-              onPickSuggestion={(prompt) => handleSend(prompt)}
+          {/* Centered Floating Bottom Composer Dock */}
+          <div className="mx-auto w-full max-w-[780px] shrink-0 px-4 pb-3 pt-1">
+            {user && (
+              <WeatherBar
+                city={user.city}
+                refreshKey={weatherRefreshKey}
+                onPickSuggestion={(prompt) => handleSend(prompt)}
+              />
+            )}
+
+            <VoiceFlowBar
+              state={voiceFlow.flowState}
+              levels={voiceFlow.levels}
+              interimTranscript={voiceFlow.interimTranscript}
+              sttEngine={voiceFlow.sttEngine}
+              continuousMode={voiceFlow.continuousMode}
+              muted={!voiceEnabled}
+              onInterrupt={() => {
+                handleVoiceBargeIn();
+                if (voiceFlow.continuousMode) {
+                  voiceFlow.startListening();
+                } else {
+                  voiceFlow.setFlowState("idle");
+                }
+              }}
+              onEndVoice={() => voiceFlow.endVoiceMode()}
             />
-          )}
 
-          {/* Live Hands-Free Voice Flow Bar */}
-          <VoiceFlowBar
-            state={voiceFlow.flowState}
-            levels={voiceFlow.levels}
-            interimTranscript={voiceFlow.interimTranscript}
-            sttEngine={voiceFlow.sttEngine}
-            continuousMode={voiceFlow.continuousMode}
-            muted={!voiceEnabled}
-            onInterrupt={() => {
-              handleVoiceBargeIn();
-              if (voiceFlow.continuousMode) {
-                voiceFlow.startListening();
-              } else {
-                voiceFlow.setFlowState("idle");
-              }
-            }}
-            onEndVoice={() => voiceFlow.endVoiceMode()}
-          />
-
-          {/* Composer */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleSend(input);
-            }}
-            className="flex items-center gap-2 border-t border-[rgba(61,36,21,0.16)] bg-[color:var(--cream-soft)] px-4 py-3"
-          >
-            <VoiceControls
-              voiceEnabled={voiceEnabled}
-              onToggleVoice={() => {
-                if (voiceEnabled) {
-                  stopActiveSpeech(audioRef);
-                  if (voiceFlow.flowState === "speaking") {
-                    if (voiceFlow.continuousMode) {
-                      voiceFlow.startListening();
-                    } else {
-                      voiceFlow.setFlowState("idle");
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSend(input);
+              }}
+              className="flex items-center gap-1.5 rounded-full border border-[rgba(61,36,21,0.16)] bg-[#fffaf1] p-1.5 pl-2.5 shadow-[0_10px_28px_rgba(80,40,10,0.09)] focus-within:border-[color:var(--red)]/50"
+            >
+              <VoiceControls
+                variant="inline"
+                voiceEnabled={voiceEnabled}
+                onToggleVoice={() => {
+                  if (voiceEnabled) {
+                    stopActiveSpeech(audioRef);
+                    if (voiceFlow.flowState === "speaking") {
+                      if (voiceFlow.continuousMode) {
+                        voiceFlow.startListening();
+                      } else {
+                        voiceFlow.setFlowState("idle");
+                      }
                     }
                   }
-                }
-                setVoiceEnabled((v) => !v);
-              }}
-              continuousMode={voiceFlow.continuousMode}
-              flowState={voiceFlow.flowState}
-              onToggleContinuous={() => voiceFlow.toggleContinuousMode()}
-            />
-            <input
-              type="text"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              disabled={!user || isBusy}
-              placeholder="Ask in English or Hinglish (e.g. 'bina pyaaz lehsun kuch spicy under 350')..."
-              className="flex-1 rounded-full border border-[rgba(61,36,21,0.25)] bg-[#fffaf1] px-4 py-2 text-sm text-[color:var(--brown)] placeholder:text-[rgba(61,36,21,0.45)] focus:border-[color:var(--red)] focus:outline-none disabled:opacity-60"
-            />
-            <button
-              type="submit"
-              disabled={!user || isBusy || !input.trim()}
-              className="btn-pill disabled:opacity-40"
-            >
-              <Send className="h-3.5 w-3.5" />
-              SEND
-            </button>
-          </form>
+                  setVoiceEnabled((v) => !v);
+                }}
+                continuousMode={voiceFlow.continuousMode}
+                flowState={voiceFlow.flowState}
+                onToggleContinuous={() => voiceFlow.toggleContinuousMode()}
+              />
+              <input
+                type="text"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                disabled={!user || isBusy}
+                placeholder="Ask in English or Hinglish (e.g. 'bina pyaaz lehsun kuch spicy under 350')..."
+                className="min-w-0 flex-1 bg-transparent px-2 py-2 text-[13.5px] text-[color:var(--brown)] placeholder:text-[rgba(61,36,21,0.44)] focus:outline-none disabled:opacity-60"
+              />
+              <button
+                type="submit"
+                disabled={!user || isBusy || !input.trim()}
+                className="flex shrink-0 items-center gap-1.5 rounded-full bg-[color:var(--red)] px-4 py-2 text-xs font-bold text-white shadow-[0_4px_12px_rgba(227,28,28,0.26)] transition hover:bg-[color:var(--red-deep)] disabled:opacity-45 cursor-pointer"
+              >
+                <Send className="h-3.5 w-3.5" />
+                Send
+              </button>
+            </form>
 
-          {/* Footer Attribution */}
-          <footer className="border-t border-[rgba(61,36,21,0.1)] bg-[color:var(--cream)] px-4 py-1 text-center text-[10px] font-medium text-[rgba(61,36,21,0.58)]">
-            Weather data by{" "}
-            <a
-              href="https://open-meteo.com/"
-              target="_blank"
-              rel="noreferrer"
-              className="underline hover:text-[color:var(--brown)]"
-            >
-              Open-Meteo
-            </a>{" "}
-            (CC BY 4.0) · Twiggy Genie MCP v1
-          </footer>
+            <footer className="mt-2 text-center text-[10px] font-medium text-[rgba(61,36,21,0.52)]">
+              Weather data by{" "}
+              <a
+                href="https://open-meteo.com/"
+                target="_blank"
+                rel="noreferrer"
+                className="underline hover:text-[color:var(--brown)]"
+              >
+                Open-Meteo
+              </a>{" "}
+              · Twiggy Genie MCP v1
+            </footer>
+          </div>
         </main>
 
         {/* Explore Tab */}
@@ -803,21 +1077,55 @@ export function GenieWorkspace({
             Sign in to view your order history and order help.
           </div>
         )}
-
-        {/* Live Cart & Orders Sidebar */}
-        <CartSidebar
-          cart={cart}
-          activeOrders={orders}
-          onClearCart={handleClearCart}
-          onAskPreview={() =>
-            switchToChatWithPrompt(
-              "Please preview my order and show the final itemized total.",
-            )
-          }
-          onOrderUpdate={handleOrderUpdate}
-          onViewAllOrders={() => handleTabChange("orders")}
-        />
       </div>
+
+      {/* Right Slide-Over Live Cart Drawer */}
+      {cartDrawerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Live Cart"
+        >
+          <div
+            className="fixed inset-0 bg-[#2b170c]/35 backdrop-blur-[2px]"
+            onClick={() => setCartDrawerOpen(false)}
+          />
+          <div className="relative z-10 flex h-full w-full max-w-[380px] flex-col bg-[#efe0c8] shadow-2xl">
+            <div className="flex h-12 shrink-0 items-center justify-between border-b border-[rgba(61,36,21,0.14)] bg-[color:var(--cream-soft)] px-4">
+              <span className="text-xs font-extrabold uppercase tracking-[0.12em] text-[color:var(--brown)]">
+                Cart &amp; Active Orders
+              </span>
+              <button
+                type="button"
+                onClick={() => setCartDrawerOpen(false)}
+                aria-label="Close cart drawer"
+                className="grid h-8 w-8 place-items-center rounded-full text-[color:var(--brown)] hover:bg-[color:var(--cream)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1">
+              <CartSidebar
+                cart={cart}
+                activeOrders={orders}
+                onClearCart={handleClearCart}
+                onAskPreview={() => {
+                  setCartDrawerOpen(false);
+                  switchToChatWithPrompt(
+                    "Please preview my order and show the final itemized total.",
+                  );
+                }}
+                onOrderUpdate={handleOrderUpdate}
+                onViewAllOrders={() => {
+                  setCartDrawerOpen(false);
+                  handleTabChange("orders");
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Auth / Profile Modal */}
       {!user && (

@@ -41,7 +41,7 @@ export function VoiceFlowBar({
     <div
       role="status"
       aria-live="polite"
-      className="flex flex-wrap items-center justify-between gap-2 border-t border-[color:var(--red)]/25 bg-[#fffaf1] px-4 py-2 text-xs text-[color:var(--brown)] shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]"
+      className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-[16px] border border-[color:var(--red)]/25 bg-[#fffaf1] px-3.5 py-2 text-xs text-[color:var(--brown)] shadow-[0_4px_14px_rgba(80,40,10,0.06)]"
     >
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
         {/* Live state indicator / 7-bar audio waveform */}

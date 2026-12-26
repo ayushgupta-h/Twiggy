@@ -562,15 +562,73 @@ export function VoiceControls({
   continuousMode,
   flowState,
   onToggleContinuous,
+  variant = "default",
 }: {
   voiceEnabled: boolean;
   onToggleVoice: () => void;
   continuousMode: boolean;
   flowState: VoiceFlowState;
   onToggleContinuous: () => void;
+  variant?: "default" | "inline";
 }) {
   const isListening = flowState === "listening";
   const isTranscribing = flowState === "transcribing";
+
+  if (variant === "inline") {
+    return (
+      <div className="flex shrink-0 items-center gap-1">
+        <button
+          type="button"
+          onClick={onToggleContinuous}
+          disabled={isTranscribing}
+          title={
+            continuousMode
+              ? "Stop hands-free Voice Mode"
+              : "Start hands-free Hinglish Voice Mode"
+          }
+          className={`flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-bold transition cursor-pointer ${
+            continuousMode || isListening
+              ? "bg-[color:var(--red)] text-white shadow-[0_4px_12px_rgba(227,28,28,0.28)]"
+              : "text-[color:var(--brown)] hover:bg-[color:var(--cream)]"
+          } ${isListening ? "animate-pulse" : ""} disabled:opacity-50`}
+        >
+          {continuousMode || isListening ? (
+            <MicOff className="h-3.5 w-3.5" />
+          ) : (
+            <Mic className="h-3.5 w-3.5" />
+          )}
+          <span>
+            {isListening
+              ? "Listening"
+              : isTranscribing
+                ? "..."
+                : continuousMode
+                  ? "Voice On"
+                  : "Voice"}
+          </span>
+        </button>
+
+        <span
+          className="mx-0.5 h-4 w-px bg-[rgba(61,36,21,0.16)]"
+          aria-hidden="true"
+        />
+
+        <button
+          type="button"
+          onClick={onToggleVoice}
+          title={voiceEnabled ? "Spoken replies on" : "Spoken replies muted"}
+          aria-label={voiceEnabled ? "Mute spoken replies" : "Unmute spoken replies"}
+          className={`flex h-8 w-8 items-center justify-center rounded-full transition cursor-pointer ${
+            voiceEnabled
+              ? "bg-[color:var(--red)]/12 text-[color:var(--red)] hover:bg-[color:var(--red)]/20"
+              : "text-[rgba(61,36,21,0.58)] hover:bg-[color:var(--cream)] hover:text-[color:var(--brown)]"
+          }`}
+        >
+          {voiceEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="flex items-center gap-1.5">
