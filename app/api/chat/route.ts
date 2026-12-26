@@ -5,6 +5,7 @@ import {
   stepCountIs,
   streamText,
   type UIMessage,
+  type UIMessageStreamWriter,
 } from "ai";
 import {
   extractRecentDishes,
@@ -14,8 +15,14 @@ import { createGenieMcpClient } from "@/src/agent/mcp-client";
 import { getGenieModel } from "@/src/agent/model";
 import { buildGenieSystemPrompt } from "@/src/agent/prompt";
 import { parseHinglishIntent } from "@/src/domain/hinglish";
+import {
+  wrapMcpToolsWithTrace,
+  type McpTraceEvent,
+} from "@/src/domain/mcp-trace";
 import { authenticateRequest } from "@/src/services/auth-service";
 import { getUserPreferenceSummary } from "@/src/services/commerce-service";
+
+type GenieUIMessage = UIMessage<unknown, { "mcp-trace": McpTraceEvent }>;
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -119,13 +126,22 @@ export async function POST(req: Request) {
     mcpClient = await createGenieMcpClient(origin, auth.rawToken);
     const tools = await mcpClient.tools();
 
-    const stream = createUIMessageStream({
+    const stream = createUIMessageStream<GenieUIMessage>({
       execute: async ({ writer }) => {
         let emittedUsefulOutput = false;
         let sawError = false;
         let lastErrorMessage = "";
 
-        const execTools = tools as unknown as Parameters<
+        const tracedTools = wrapMcpToolsWithTrace(tools, (evt) => {
+          writer.write({
+            type: "data-mcp-trace",
+            id: evt.id,
+            data: evt,
+          });
+        });
+
+        const baseWriter = writer as unknown as UIMessageStreamWriter;
+        const execTools = tracedTools as unknown as Parameters<
           typeof runDeterministicMcpFallback
         >[0]["mcpTools"];
         try {
@@ -139,7 +155,7 @@ export async function POST(req: Request) {
           );
           if (forceDirectCitySwitch || forceDirectBulkAdd) {
             await runDeterministicMcpFallback({
-              writer,
+              writer: baseWriter,
               mcpTools: execTools,
               user: auth.user,
               userRow: auth.userRow,
@@ -157,7 +173,7 @@ export async function POST(req: Request) {
             model,
             system: buildGenieSystemPrompt(auth.user, preferences, hinglish),
             messages: modelMessages,
-            tools,
+            tools: tracedTools,
             maxOutputTokens: 2500,
             stopWhen: stepCountIs(10),
             onError: ({ error }) => {
@@ -189,12 +205,12 @@ export async function POST(req: Request) {
             if (value.type === "text-delta" || value.type === "tool-output-available") {
               emittedUsefulOutput = true;
             }
-            writer.write(value);
+            writer.write(value as Parameters<typeof writer.write>[0]);
           }
 
           if (sawError && !emittedUsefulOutput) {
             await runDeterministicMcpFallback({
-              writer,
+              writer: baseWriter,
               mcpTools: execTools,
               user: auth.user,
               userRow: auth.userRow,
@@ -205,7 +221,7 @@ export async function POST(req: Request) {
             });
           } else if (!emittedUsefulOutput && !sawError) {
             await runDeterministicMcpFallback({
-              writer,
+              writer: baseWriter,
               mcpTools: execTools,
               user: auth.user,
               userRow: auth.userRow,
@@ -218,7 +234,7 @@ export async function POST(req: Request) {
         } catch (err) {
           if (!emittedUsefulOutput) {
             await runDeterministicMcpFallback({
-              writer,
+              writer: baseWriter,
               mcpTools: execTools,
               user: auth.user,
               userRow: auth.userRow,

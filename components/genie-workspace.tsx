@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   ShoppingCart,
   Sparkles,
+  Terminal,
   User,
   Volume2,
   X,
@@ -29,6 +30,7 @@ import {
   signOutFirebase,
 } from "@/src/lib/firebase/client";
 import { isVoiceStopCommand } from "@/src/domain/hinglish";
+import type { McpTraceEvent } from "@/src/domain/mcp-trace";
 import { normalizeVoiceTranscript } from "@/src/domain/transliterate";
 import {
   buildVoiceReplySummary,
@@ -52,6 +54,7 @@ import {
 } from "./voice-controls";
 import { VoiceFlowBar } from "./voice-flow-bar";
 import { WeatherBar } from "./weather-bar";
+import { McpGlassBoxDrawer } from "./mcp-glass-box-drawer";
 import type { WorkspaceTab } from "./workspace-tabs";
 
 const STARTER_PROMPTS = [
@@ -165,13 +168,27 @@ export function GenieWorkspace({
   const [weatherRefreshKey, setWeatherRefreshKey] = useState(0);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
+  const [glassBoxOpen, setGlassBoxOpen] = useState(false);
+  const [traceEvents, setTraceEvents] = useState<McpTraceEvent[]>([]);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  const appendTraceEvent = useCallback((evt: McpTraceEvent) => {
+    setTraceEvents((prev) => {
+      if (prev.some((e) => e.id === evt.id)) return prev;
+      const next = [...prev, evt];
+      return next.length > 100 ? next.slice(next.length - 100) : next;
+    });
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setCartDrawerOpen(false);
+        setGlassBoxOpen(false);
         setMobileSidebarOpen(false);
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        setGlassBoxOpen((v) => !v);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -224,6 +241,11 @@ export function GenieWorkspace({
       api: "/api/chat",
       fetch: chatFetchWithRetry,
     }),
+    onData: (dataPart) => {
+      if (dataPart.type === "data-mcp-trace" && dataPart.data) {
+        appendTraceEvent(dataPart.data as McpTraceEvent);
+      }
+    },
   });
 
   const isBusy = status === "streaming" || status === "submitted";
@@ -525,6 +547,7 @@ export function GenieWorkspace({
     stopActiveSpeech(audioRef);
     voiceFlow.endVoiceMode();
     setMessages([]);
+    setTraceEvents([]);
     setInput("");
     setActiveTab("chat");
     setMobileSidebarOpen(false);
@@ -590,6 +613,8 @@ export function GenieWorkspace({
     setCart(null);
     setOrders([]);
     setMessages([]);
+    setTraceEvents([]);
+    setGlassBoxOpen(false);
     router.push("/");
     router.refresh();
   };
@@ -839,6 +864,46 @@ export function GenieWorkspace({
 
           {user && (
             <div className="flex items-center gap-2">
+              {(() => {
+                const blockedCount = traceEvents.filter((e) => e.status === "BLOCKED").length;
+                const scrubbedCount = traceEvents.filter((e) => e.status === "SCRUBBED").length;
+                const dotCls =
+                  blockedCount > 0
+                    ? "bg-red-500"
+                    : scrubbedCount > 0
+                      ? "bg-fuchsia-500"
+                      : traceEvents.length > 0
+                        ? "bg-emerald-500"
+                        : "bg-[rgba(61,36,21,0.3)]";
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setGlassBoxOpen((v) => !v)}
+                    title="Toggle Live MCP Glass Box Drawer (Ctrl+Shift+M)"
+                    className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11.5px] font-bold transition cursor-pointer ${
+                      glassBoxOpen
+                        ? "border-[#f7b955] bg-[#1b120c] text-[#ffe2a8]"
+                        : "border-[rgba(61,36,21,0.16)] bg-[#fffaf1] text-[color:var(--brown)] hover:border-[#1b120c]/50"
+                    }`}
+                  >
+                    <span className={`h-1.5 w-1.5 rounded-full ${dotCls} ${isBusy ? "animate-ping" : ""}`} />
+                    <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span className="hidden sm:inline">MCP Glass Box</span>
+                    {traceEvents.length > 0 && (
+                      <span
+                        className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] ${
+                          glassBoxOpen
+                            ? "bg-[#f7b955]/20 text-[#ffe2a8]"
+                            : "bg-[color:var(--brown)]/10 text-[color:var(--brown)]"
+                        }`}
+                      >
+                        {traceEvents.length}
+                      </span>
+                    )}
+                  </button>
+                );
+              })()}
+
               <button
                 type="button"
                 onClick={() => setShowProfile(true)}
@@ -1288,6 +1353,15 @@ export function GenieWorkspace({
           </div>
         </div>
       )}
+
+      {/* Live MCP Glass Box Drawer */}
+      <McpGlassBoxDrawer
+        open={glassBoxOpen}
+        events={traceEvents}
+        isLive={isBusy}
+        onClose={() => setGlassBoxOpen(false)}
+        onClear={() => setTraceEvents([])}
+      />
 
       {/* Auth / Profile Modal */}
       {!user && (
