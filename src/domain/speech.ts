@@ -63,6 +63,61 @@ export function formatForSpeech(markdown: string): string {
 
 export type VoiceLanguageMode = "hinglish" | "en";
 
+const KNOWN_FEMALE_VOICE_RE =
+  /\b(neerja|heera|swara|kalpana|veena|lekha|aditi|raveena|isha|kavya|ananya|sangeeta|priya|diya|shruti|aria|zira|jenny|samantha|karen|moira|tessa|victoria|female|woman)\b|google\s+हिन्दी|google\s+hindi/i;
+
+const KNOWN_MALE_VOICE_RE =
+  /\b(prabhat|ravi|madhur|hemant|rishi|arjun|kabir|dev|david|mark|george|daniel|alex|fred|guy|christopher|eric|ryan|male|man)\b/i;
+
+/**
+ * Selects the best available female Indian voice (e.g. Microsoft Neerja/Heera/Swara,
+ * Google Hindi, Veena, Lekha, Aditi), strongly avoiding male voices like Prabhat/Ravi/Madhur.
+ */
+export function selectPreferredFemaleIndianVoice<
+  T extends { name: string; lang: string },
+>(
+  voices: readonly T[],
+  text: string,
+): { voice: T | null; isConfirmedFemale: boolean } {
+  if (voices.length === 0) {
+    return { voice: null, isConfirmedFemale: false };
+  }
+
+  const hasDevanagari = /[\u0900-\u097F]/.test(text);
+  const scored = voices.map((voice) => {
+    const lang = (voice.lang || "").toLowerCase();
+    const name = voice.name || "";
+    const isIndian =
+      lang.startsWith("en-in") ||
+      lang.startsWith("hi-in") ||
+      /india|hindi/i.test(name);
+    const isFemale = KNOWN_FEMALE_VOICE_RE.test(name);
+    const isMale = KNOWN_MALE_VOICE_RE.test(name);
+    const isNatural = /natural|online|neural|google/i.test(name);
+    const isEnglish = lang.startsWith("en");
+    const scriptMatch = hasDevanagari
+      ? lang.startsWith("hi-in")
+      : lang.startsWith("en-in");
+
+    let score = 0;
+    if (isIndian) score += 100;
+    if (isFemale) score += 120;
+    if (isMale) score -= 200;
+    if (isNatural) score += 18;
+    if (scriptMatch) score += 12;
+    if (isEnglish) score += 20;
+
+    return { voice, isFemale, isMale, score };
+  });
+
+  const nonMale = scored.filter((s) => !s.isMale);
+  const pool = nonMale.length > 0 ? nonMale : scored;
+  pool.sort((a, b) => b.score - a.score);
+  const best = pool[0];
+  if (!best) return { voice: null, isConfirmedFemale: false };
+  return { voice: best.voice, isConfirmedFemale: best.isFemale };
+}
+
 export interface VoiceToolSummary {
   toolName: string;
   output: unknown;
@@ -113,6 +168,66 @@ export function buildVoiceReplySummary(
   langMode: VoiceLanguageMode = "hinglish",
 ): string {
   const isHinglish = langMode === "hinglish";
+
+  // Check if multiple add_to_cart calls succeeded in the same turn
+  const successfulAdds: Array<{ data: Record<string, unknown> }> = [];
+  for (const part of toolParts) {
+    if (part.toolName !== "add_to_cart") continue;
+    const env = unwrapMcpEnvelope(part.output);
+    if (env && env.ok === true && env.data) {
+      successfulAdds.push({ data: env.data });
+    }
+  }
+  const hasLaterOrderAction = toolParts.some(
+    (p) => p.toolName === "preview_order" || p.toolName === "place_order",
+  );
+  if (successfulAdds.length >= 2 && !hasLaterOrderAction) {
+    const addedNames: string[] = [];
+    let prevNames = new Set<string>();
+    for (const addCall of successfulAdds) {
+      const added = (addCall.data.added_item ?? addCall.data.item ?? {}) as {
+        name?: string;
+      };
+      const items = Array.isArray(addCall.data.items)
+        ? (addCall.data.items as Array<{ name?: string }>)
+        : [];
+      const currentNames = items
+        .map((it) => (typeof it.name === "string" ? it.name : ""))
+        .filter(Boolean);
+      let pickedName = typeof added.name === "string" && added.name ? added.name : "";
+      if (!pickedName) {
+        const diff = currentNames.find((n) => !prevNames.has(n));
+        pickedName = diff ?? currentNames[currentNames.length - 1] ?? "";
+      }
+      if (pickedName && !addedNames.includes(pickedName)) {
+        addedNames.push(pickedName);
+      }
+      prevNames = new Set(currentNames);
+    }
+    const lastAdd = successfulAdds[successfulAdds.length - 1]!;
+    const pricing = (lastAdd.data.pricing ?? {}) as { grand_total?: number };
+    const grandTotal = pricing.grand_total;
+    const count = addedNames.length >= 2 ? addedNames.length : successfulAdds.length;
+    const joinedNames =
+      addedNames.length > 0
+        ? isHinglish
+          ? addedNames.length === 2
+            ? `${addedNames[0]} aur ${addedNames[1]}`
+            : addedNames.join(", ")
+          : addedNames.length === 2
+            ? `${addedNames[0]} and ${addedNames[1]}`
+            : addedNames.join(", ")
+        : `${count} items`;
+
+    if (isHinglish) {
+      const totalClause =
+        grandTotal !== undefined ? ` Total hai ${grandTotal} rupaye.` : "";
+      return `${count} dishes cart mein add ho gayi hain: ${joinedNames}.${totalClause} Kuch aur chahiye, ya order preview karoon?`;
+    }
+    const totalClause =
+      grandTotal !== undefined ? ` Total is Rs. ${grandTotal}.` : "";
+    return `Added ${count} dishes to your cart: ${joinedNames}.${totalClause} Want anything else, or should I preview the order?`;
+  }
 
   for (let i = toolParts.length - 1; i >= 0; i--) {
     const part = toolParts[i];

@@ -973,20 +973,26 @@ export async function addToCart(
 
     if (cart && cart.restaurantId !== restaurant.id) {
       const [oldRest] = await tx
-        .select({ name: restaurants.name })
+        .select({ name: restaurants.name, city: restaurants.city })
         .from(restaurants)
         .where(eq(restaurants.id, cart.restaurantId))
         .limit(1);
-      await tx.delete(cartItems).where(eq(cartItems.cartId, cart.id));
-      const [switched] = await tx
-        .update(carts)
-        .set({ restaurantId: restaurant.id, updatedAt: new Date() })
-        .where(eq(carts.id, cart.id))
-        .returning();
-      cart = switched!;
-      warnings.push(
-        `Replaced previous cart from ${oldRest?.name ?? "another restaurant"} with ${restaurant.name} (single-restaurant cart policy).`,
-      );
+      if (oldRest && oldRest.city.toLowerCase() !== restaurant.city.toLowerCase()) {
+        await tx.delete(cartItems).where(eq(cartItems.cartId, cart.id));
+        const [switched] = await tx
+          .update(carts)
+          .set({ restaurantId: restaurant.id, updatedAt: new Date() })
+          .where(eq(carts.id, cart.id))
+          .returning();
+        cart = switched!;
+        warnings.push(
+          `Replaced previous ${oldRest.city} cart from ${oldRest.name} with ${restaurant.name} (${restaurant.city}).`,
+        );
+      } else {
+        warnings.push(
+          `Added ${dish.name} from ${restaurant.name} into your current cart alongside items from ${oldRest?.name ?? "your previous kitchen"}.`,
+        );
+      }
     }
 
     if (!cart) {
@@ -1117,7 +1123,31 @@ export async function previewOrder(
     };
   }
 
-  // Re-verify every dish in cart against user's live profile diet & allergens
+  // Re-verify every dish in cart (and its source restaurant) against open status & user's live profile diet/allergens
+  const distinctDishIds = cartView.items.map((i) => i.dish_id);
+  if (distinctDishIds.length > 0) {
+    const itemRestRows = await db
+      .select({
+        dishId: dishes.id,
+        dishName: dishes.name,
+        restName: restaurants.name,
+        isOpen: restaurants.isOpen,
+      })
+      .from(dishes)
+      .innerJoin(restaurants, eq(dishes.restaurantId, restaurants.id))
+      .where(inArray(dishes.id, distinctDishIds));
+    const closedItem = itemRestRows.find((r) => !r.isOpen);
+    if (closedItem) {
+      return {
+        ok: false,
+        status: 409,
+        code: "RESTAURANT_CLOSED",
+        message: `${closedItem.restName} (for '${closedItem.dishName}') is currently closed and cannot accept orders.`,
+        hint: "Remove that item with add_to_cart(quantity=0) or pick an open alternative.",
+      };
+    }
+  }
+
   for (const item of cartView.items) {
     const safety = checkDishSafety(
       {
@@ -1388,12 +1418,22 @@ export async function placeOrder(
       }
 
       const liveItems = await tx
-        .select({ item: cartItems, dish: dishes })
+        .select({ item: cartItems, dish: dishes, restaurant: restaurants })
         .from(cartItems)
         .innerJoin(dishes, eq(cartItems.dishId, dishes.id))
+        .innerJoin(restaurants, eq(dishes.restaurantId, restaurants.id))
         .where(eq(cartItems.cartId, liveCart.id));
 
       for (const r of liveItems) {
+        if (!r.restaurant.isOpen) {
+          return {
+            ok: false,
+            status: 409,
+            code: "RESTAURANT_CLOSED",
+            message: `${r.restaurant.name} (for '${r.dish.name}') is currently closed and cannot accept orders.`,
+            hint: "Remove the closed-kitchen item and preview again.",
+          };
+        }
         const safety = checkDishSafety(r.dish, user);
         if (!safety.ok) {
           return {

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { transliterateDevanagariToRoman } from "@/src/domain/transliterate";
+import { normalizeVoiceTranscript } from "@/src/domain/transliterate";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -56,7 +56,7 @@ export async function POST(req: Request) {
       const payload = (await res.json()) as { transcript?: string };
       return NextResponse.json({
         ok: true,
-        transcript: payload.transcript ?? "",
+        transcript: normalizeVoiceTranscript(payload.transcript ?? ""),
         provider: "sarvam:saaras:v4",
       });
     }
@@ -76,7 +76,7 @@ export async function POST(req: Request) {
     upstream.append("model", "whisper-large-v3-turbo");
     upstream.append(
       "prompt",
-      "Hey Twiggy! Twiggy Genie food order in Romanized Hinglish (English letters only): Achha abhi na main Bengaluru mein hoon, mera location change karo, mujhe paneer biryani khani hai, budget 500 rupees, bina pyaaz lehsun, chatpata, pehla wala, dusra add karo, order kar do, checkout, haan confirm karo, band karo.",
+      "Hey Twiggy! Suno, listen! Twiggy Genie food order in Romanized Hinglish (English letters only): Achha abhi na main Bengaluru mein hoon, mera location change karo, mujhe paneer biryani khani hai, budget 500 rupees, bina pyaaz lehsun, chatpata, pehla wala, dusra add karo, pehla aur dusra dono add karo, order kar do, checkout, haan confirm karo, band karo.",
     );
     upstream.append("response_format", "json");
     upstream.append("temperature", "0");
@@ -99,7 +99,7 @@ export async function POST(req: Request) {
     const payload = (await res.json()) as { text?: string };
     return NextResponse.json({
       ok: true,
-      transcript: transliterateDevanagariToRoman(payload.text ?? ""),
+      transcript: normalizeVoiceTranscript(payload.text ?? ""),
       provider: "groq:whisper-large-v3-turbo",
     });
   } catch (err) {

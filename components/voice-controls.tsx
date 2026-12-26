@@ -2,10 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, MicOff, Volume2, VolumeX } from "lucide-react";
-import { formatForSpeech, type VoiceLanguageMode } from "@/src/domain/speech";
 import {
+  formatForSpeech,
+  selectPreferredFemaleIndianVoice,
+  type VoiceLanguageMode,
+} from "@/src/domain/speech";
+import {
+  detectBargeIn,
   detectWakeWord,
-  transliterateDevanagariToRoman,
+  normalizeVoiceTranscript,
 } from "@/src/domain/transliterate";
 
 export type VoiceFlowState =
@@ -41,7 +46,10 @@ const SILENCE_THRESHOLD_RMS = 0.028;
 const SILENCE_STOP_MS = 1800;
 const NO_SPEECH_TIMEOUT_MS = 10000;
 
+let activeSpeechGen = 0;
+
 export function stopActiveSpeech(audioRef: { current: HTMLAudioElement | null }) {
+  activeSpeechGen += 1;
   if (audioRef.current) {
     audioRef.current.pause();
     audioRef.current.currentTime = 0;
@@ -52,34 +60,10 @@ export function stopActiveSpeech(audioRef: { current: HTMLAudioElement | null })
   }
 }
 
-function pickIndianVoice(text: string): SpeechSynthesisVoice | null {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
-  const voices = window.speechSynthesis.getVoices();
-  if (voices.length === 0) return null;
-  const lower = (v: SpeechSynthesisVoice) => (v.lang || "").toLowerCase();
-  const hasDevanagari = /[\u0900-\u097F]/.test(text);
-  if (hasDevanagari) {
-    return (
-      voices.find((v) => lower(v) === "hi-in") ??
-      voices.find((v) => lower(v).startsWith("hi-in")) ??
-      voices.find((v) => lower(v) === "en-in") ??
-      voices.find((v) => /hindi|india/i.test(v.name)) ??
-      null
-    );
-  }
-  return (
-    voices.find((v) => lower(v) === "en-in") ??
-    voices.find((v) => lower(v).startsWith("en-in")) ??
-    voices.find((v) => lower(v) === "hi-in") ??
-    voices.find((v) => lower(v).startsWith("hi-in")) ??
-    voices.find((v) => /india|hindi/i.test(v.name)) ??
-    null
-  );
-}
-
 /**
- * 100% free browser speech synthesis preferring hi-IN for Devanagari and
- * en-IN for Romanized Hinglish / English (falling back to hi-IN -> default).
+ * 100% free browser speech synthesis preferring female Indian voices
+ * (e.g. Microsoft Neerja/Heera/Swara, Google Hindi, Veena, Lekha, Aditi)
+ * and avoiding male voices (Prabhat/Ravi/Madhur/Rishi).
  */
 export function speakWithIndianWebSpeech(
   text: string,
@@ -95,20 +79,25 @@ export function speakWithIndianWebSpeech(
     return;
   }
 
+  const myGen = ++activeSpeechGen;
   window.speechSynthesis.cancel();
   const utter = new SpeechSynthesisUtterance(clean);
-  const voice = pickIndianVoice(clean);
+  const { voice, isConfirmedFemale } = selectPreferredFemaleIndianVoice(
+    window.speechSynthesis.getVoices(),
+    clean,
+  );
   if (voice) {
     utter.voice = voice;
     utter.lang = voice.lang || (/[\u0900-\u097F]/.test(clean) ? "hi-IN" : "en-IN");
   } else {
     utter.lang = /[\u0900-\u097F]/.test(clean) ? "hi-IN" : "en-IN";
   }
-  utter.rate = 1.03;
+  utter.rate = 1.02;
+  utter.pitch = isConfirmedFemale ? 1.04 : 1.15;
 
   let finished = false;
   const finish = () => {
-    if (finished) return;
+    if (finished || myGen !== activeSpeechGen) return;
     finished = true;
     onEnd?.();
   };
@@ -197,6 +186,10 @@ export function useVoiceFlow({
   const wakeWordEnabledRef = useRef(false);
   const wakeRecRef = useRef<SpeechRecognitionInstance | null>(null);
   const wakeRestartTimerRef = useRef<number | null>(null);
+  const bargeRecRef = useRef<SpeechRecognitionInstance | null>(null);
+  const bargeStartTimerRef = useRef<number | null>(null);
+  const bargeRestartTimerRef = useRef<number | null>(null);
+  const bargeHandoffTimerRef = useRef<number | null>(null);
   const groqConfiguredRef = useRef<boolean | null>(null);
   const preferBrowserRef = useRef(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -250,6 +243,51 @@ export function useVoiceFlow({
     setWakeWordListening(false);
   }, []);
 
+  const stopBargeInListener = useCallback(() => {
+    if (bargeStartTimerRef.current !== null) {
+      window.clearTimeout(bargeStartTimerRef.current);
+      bargeStartTimerRef.current = null;
+    }
+    if (bargeRestartTimerRef.current !== null) {
+      window.clearTimeout(bargeRestartTimerRef.current);
+      bargeRestartTimerRef.current = null;
+    }
+    if (bargeHandoffTimerRef.current !== null) {
+      window.clearTimeout(bargeHandoffTimerRef.current);
+      bargeHandoffTimerRef.current = null;
+    }
+    if (bargeRecRef.current) {
+      try {
+        bargeRecRef.current.onend = null;
+        bargeRecRef.current.onerror = null;
+        bargeRecRef.current.onresult = null;
+        bargeRecRef.current.abort?.();
+        bargeRecRef.current.stop();
+      } catch {
+        // ignore
+      }
+      bargeRecRef.current = null;
+    }
+  }, []);
+
+  // Pre-warm speech synthesis voices so female Indian voices are ready immediately
+  useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const synth = window.speechSynthesis;
+    const warm = () => {
+      try {
+        synth.getVoices();
+      } catch {
+        // ignore
+      }
+    };
+    warm();
+    synth.addEventListener?.("voiceschanged", warm);
+    return () => {
+      synth.removeEventListener?.("voiceschanged", warm);
+    };
+  }, []);
+
   // Auto-arm "Hey Twiggy" silently when microphone permission is already granted
   useEffect(() => {
     if (typeof navigator === "undefined" || !navigator.permissions?.query) return;
@@ -272,6 +310,7 @@ export function useVoiceFlow({
   }, []);
 
   const cleanupResources = useCallback(() => {
+    stopBargeInListener();
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
@@ -372,7 +411,7 @@ export function useVoiceFlow({
 
     const deliver = (raw: string) => {
       if (delivered) return;
-      const roman = transliterateDevanagariToRoman(raw.trim()).trim();
+      const roman = normalizeVoiceTranscript(raw.trim()).trim();
       if (!roman) {
         if (!isStoppingRef.current) setFlowState("idle");
         return;
@@ -413,7 +452,7 @@ export function useVoiceFlow({
       if (finals.trim()) finalTranscript = finals.trim();
       const combined = `${finalTranscript} ${interim.trim()}`.trim();
       if (combined) {
-        setInterimTranscript(transliterateDevanagariToRoman(combined));
+        setInterimTranscript(normalizeVoiceTranscript(combined));
         startSyntheticWaveform(0.8);
         armSilenceTimer();
       }
@@ -515,7 +554,7 @@ export function useVoiceFlow({
             fallback?: string;
           };
           if (json.ok && json.transcript?.trim()) {
-            const roman = transliterateDevanagariToRoman(json.transcript.trim()).trim();
+            const roman = normalizeVoiceTranscript(json.transcript.trim()).trim();
             setFlowState("thinking");
             onTranscriptRef.current(roman);
           } else {
@@ -595,6 +634,7 @@ export function useVoiceFlow({
 
   const startListening = useCallback(() => {
     stopWakeListener();
+    stopBargeInListener();
     onBargeInRef.current();
     isStoppingRef.current = false;
 
@@ -626,17 +666,18 @@ export function useVoiceFlow({
     };
 
     void launch();
-  }, [startBrowserSpeechFallback, startGroqRecording]);
+  }, [startBrowserSpeechFallback, startGroqRecording, stopBargeInListener, stopWakeListener]);
 
   const endVoiceMode = useCallback(() => {
     continuousModeRef.current = false;
     setContinuousMode(false);
     isStoppingRef.current = true;
+    stopBargeInListener();
     onBargeInRef.current();
     cleanupResources();
     setInterimTranscript("");
     setFlowState("idle");
-  }, [cleanupResources]);
+  }, [cleanupResources, stopBargeInListener]);
 
   const toggleContinuousMode = useCallback(() => {
     if (continuousModeRef.current || flowState === "listening") {
@@ -762,6 +803,90 @@ export function useVoiceFlow({
       stopWakeListener();
     };
   }, [wakeWordEnabled, continuousMode, flowState, voiceLang, startListening, stopWakeListener]);
+
+  // Active verbal barge-in watcher while Genie is speaking ("Suno", "Listen", "सुनो", "Hey Twiggy")
+  useEffect(() => {
+    if (flowState !== "speaking") {
+      stopBargeInListener();
+      return;
+    }
+    if (typeof window === "undefined") return;
+    const win = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionInstance;
+      webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
+    };
+    const Ctor = win.SpeechRecognition ?? win.webkitSpeechRecognition;
+    if (!Ctor) return;
+
+    let cancelled = false;
+    let triggered = false;
+
+    const startWatcher = () => {
+      if (cancelled || triggered || flowStateRef.current !== "speaking") return;
+
+      const rec = new Ctor();
+      rec.lang = voiceLangRef.current === "hinglish" ? "hi-IN" : "en-IN";
+      rec.interimResults = true;
+      rec.continuous = true;
+      rec.maxAlternatives = 1;
+
+      rec.onresult = (ev) => {
+        if (triggered || cancelled) return;
+        const startIdx = ev.resultIndex ?? 0;
+        let snippet = "";
+        for (let i = startIdx; i < ev.results.length; i++) {
+          snippet += `${ev.results[i]?.[0]?.transcript ?? ""} `;
+        }
+        const check = detectBargeIn(snippet);
+        if (!check.matched) return;
+
+        triggered = true;
+        stopBargeInListener();
+        onBargeInRef.current();
+        playWakeChime();
+        continuousModeRef.current = true;
+        setContinuousMode(true);
+
+        if (check.remainder.length >= 3) {
+          setFlowState("thinking");
+          onTranscriptRef.current(check.remainder);
+        } else {
+          setFlowState("listening");
+          bargeHandoffTimerRef.current = window.setTimeout(() => {
+            if (!cancelled && continuousModeRef.current) {
+              startListening();
+            }
+          }, 140);
+        }
+      };
+
+      rec.onerror = () => {
+        // Ignore transient recognition errors while TTS plays
+      };
+
+      rec.onend = () => {
+        bargeRecRef.current = null;
+        if (!cancelled && !triggered && flowStateRef.current === "speaking") {
+          bargeRestartTimerRef.current = window.setTimeout(startWatcher, 300);
+        }
+      };
+
+      bargeRecRef.current = rec;
+      try {
+        rec.start();
+      } catch {
+        // ignore if mic already busy
+      }
+    };
+
+    // Short 300ms grace period so speakers settle when TTS starts
+    bargeStartTimerRef.current = window.setTimeout(startWatcher, 300);
+
+    return () => {
+      cancelled = true;
+      stopBargeInListener();
+    };
+  }, [flowState, voiceLang, startListening, stopBargeInListener]);
 
   return {
     continuousMode,

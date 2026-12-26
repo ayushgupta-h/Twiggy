@@ -87,6 +87,11 @@ const WORD_MAP: Record<string, string> = {
   "हेलो": "hello",
   "हैलो": "hello",
   "ओके": "ok",
+  "सुनो": "suno",
+  "सुनिए": "suniye",
+  "दोनों": "dono",
+  "अरे": "arre",
+  "सेकंड": "second",
   "ट्विगी": "Twiggy",
   "त्विगी": "Twiggy",
   "स्विगी": "Twiggy",
@@ -459,6 +464,111 @@ export function transliterateDevanagariToRoman(input: string): string {
 const WAKE_WORD_RE =
   /\b(?:hey|hi|hello|ok|okay|hew|aye|oy|oye)\s+(?:twiggy|twigi|twiggie|twigy|triggy|swiggy|tigi)\b/i;
 
+const BARGE_IN_RE =
+  /\b(?:(?:arre|arey|bhai|yaar|hey|hello)\s+)?(?:suno(?:\s+na)?|suniye|listen(?:\s+to\s+me)?|excuse\s+me|ek\s+minute|ek\s+second|hold\s+on|wait(?:\s+a\s+second)?|ruko(?:\s+na)?|stop\s+talking)\b/i;
+
+const AUTOCORRECT_RULES: Array<[RegExp, string]> = [
+  // Wake word & barge-in
+  [
+    /\b(?:hey|hi|hello|ok|okay|hew|aye|oy|oye)\s+(?:twiggy|twigi|twiggie|twigy|triggy|swiggy|tigi)\b/gi,
+    "Hey Twiggy",
+  ],
+  [/\bsunno\b/gi, "suno"],
+
+  // Cities
+  [/\b(?:bangaluru|banglore|bengalore|bengluru|benglore)\b/gi, "Bengaluru"],
+  [/\b(?:hyderbad|hydrabad|haiderabad)\b/gi, "Hyderabad"],
+  [/\b(?:mumbay|bombay)\b/gi, "Mumbai"],
+  [/\b(?:dilli|dehli)\b/gi, "Delhi"],
+  [/\b(?:poona|puna)\b/gi, "Pune"],
+  [/\b(?:chenai|madras)\b/gi, "Chennai"],
+
+  // Dishes & ingredients
+  [/\b(?:panner|panir|panier)\b/gi, "paneer"],
+  [/\b(?:biriyani|briyani|birani|beryani|biryaani)\b/gi, "biryani"],
+  [/\b(?:dossa|dosha)\b/gi, "dosa"],
+  [/\b(?:idlee|idly)\b/gi, "idli"],
+  [/\b(?:sambhar|saambar)\b/gi, "sambar"],
+  [/\b(?:massala|masla)\b/gi, "masala"],
+  [/\b(?:noodels|nudels|noodls)\b/gi, "noodles"],
+  [/\b(?:manchuriyan|manchurin)\b/gi, "manchurian"],
+  [/\b(?:chily|chilly)\b/gi, "chilli"],
+  [/\btikkaa\b/gi, "tikka"],
+  [/\b(?:parota|parata)\b/gi, "paratha"],
+  [/\b(?:pulav|puloa)\b/gi, "pulao"],
+  [/\b(?:momoes|momoos)\b/gi, "momos"],
+  [/\b(?:piza|pizaa)\b/gi, "pizza"],
+  [/\bburgar\b/gi, "burger"],
+  [/\b(?:pyaz|piyaz|piyaaz)\b/gi, "pyaaz"],
+  [/\b(?:lahsun|lasun|lasan)\b/gi, "lehsun"],
+  [/\b(?:mungfali|mungphali|moongphali)\b/gi, "moongfali"],
+  [/\bshakaharee\b/gi, "shakahari"],
+
+  // Voice ordering phrases & numbers
+  [/\badd\s+(?:to\s+(?:card|car|kat)|two\s+cart)\b/gi, "add to cart"],
+  [/\b(?:card\s+mein|card\s+main|cart\s+main)\b/gi, "cart mein"],
+  [/\b(?:locashan|lokeshan|locasion)\b/gi, "location"],
+  [/\b(?:bujet|budjet|bajet)\b/gi, "budget"],
+  [/\b(?:rupes|rupis|rupaiye)\b/gi, "rupees"],
+  [/\b(?:spici|spisy|spycy)\b/gi, "spicy"],
+  [/\b(?:tikha|teeka)\b/gi, "teekha"],
+  [/\bchatpatta\b/gi, "chatpata"],
+  [/\b(?:pahla|pehala)\b/gi, "pehla"],
+  [/\b(?:doosra|dusara)\b/gi, "dusra"],
+  [/\b(?:tisra|teesara)\b/gi, "teesra"],
+  [/\bchotha\b/gi, "chautha"],
+  [/\b(?:panchwa|panchva)\b/gi, "paanchwa"],
+  [/\bnumber\s+won\b/gi, "number 1"],
+  [/\bnumber\s+(?:to|too)\b/gi, "number 2"],
+  [/\bnumber\s+(?:tree|free)\b/gi, "number 3"],
+  [/\bnumber\s+for\b/gi, "number 4"],
+  [/\bnumber\s+hive\b/gi, "number 5"],
+  [/\b(?:odder|ordar|ordr)\b/gi, "order"],
+  [/\b(?:conferm|confurm|kanfarm|conform)\b/gi, "confirm"],
+  [/\bchekout\b/gi, "checkout"],
+  [/\b(?:privew|prevew)\b/gi, "preview"],
+  [/\b(?:chanj|chenge)\b/gi, "change"],
+];
+
+const STUTTER_RE =
+  /\b(add|biryani|paneer|karo|order|cart|number|suno|listen)\s+\1\b/gi;
+
+/**
+ * Autocorrects common STT and Hinglish spelling errors in voice transcripts
+ * (cities, dishes, ordinals, budget, cart, and wake-word phrases).
+ */
+export function autocorrectHinglishTranscript(input: string): string {
+  if (!input || !input.trim()) return input;
+  const startedUpper = /^[A-Z]/.test(input.trim());
+  let out = input;
+  for (const [pattern, replacement] of AUTOCORRECT_RULES) {
+    out = out.replace(pattern, replacement);
+  }
+  out = out.replace(STUTTER_RE, "$1");
+  out = out.replace(/\s+/g, " ").trim();
+  if (!out) return "";
+  if (startedUpper) {
+    return out.charAt(0).toUpperCase() + out.slice(1);
+  }
+  return out;
+}
+
+/**
+ * Full voice transcript normalizer: transliterates Devanagari Hindi to clean
+ * Romanized Hinglish and applies STT/Hinglish autocorrection.
+ */
+export function normalizeVoiceTranscript(input: string): string {
+  if (!input) return input;
+  const hadDevanagari = DEVANAGARI_RE.test(input);
+  const roman = transliterateDevanagariToRoman(input);
+  const corrected = autocorrectHinglishTranscript(roman);
+  if (!corrected) return "";
+  if (hadDevanagari) {
+    return corrected.charAt(0).toUpperCase() + corrected.slice(1);
+  }
+  return corrected;
+}
+
 /**
  * Detects hands-free wake-word phrases like "Hey Twiggy", "Hew Twiggy",
  * "हे ट्विगी", or one-breath commands like "Hey Twiggy paneer biryani dikhao".
@@ -470,7 +580,7 @@ export function detectWakeWord(rawText: string): {
   if (!rawText || !rawText.trim()) {
     return { matched: false, remainder: "" };
   }
-  const roman = transliterateDevanagariToRoman(rawText);
+  const roman = normalizeVoiceTranscript(rawText);
   const match = WAKE_WORD_RE.exec(roman);
   if (!match) {
     return { matched: false, remainder: "" };
@@ -480,4 +590,31 @@ export function detectWakeWord(rawText: string): {
     .replace(/^[\s,.:;!?-]+/, "")
     .trim();
   return { matched: true, remainder: afterWake };
+}
+
+/**
+ * Detects verbal barge-in / interrupt phrases while Genie is speaking
+ * (e.g., "Suno", "Suno na", "Listen", "Excuse me", "Ek minute", "सुनो",
+ * or "Hey Twiggy") and extracts any trailing command.
+ */
+export function detectBargeIn(rawText: string): {
+  matched: boolean;
+  remainder: string;
+} {
+  if (!rawText || !rawText.trim()) {
+    return { matched: false, remainder: "" };
+  }
+  const wake = detectWakeWord(rawText);
+  if (wake.matched) return wake;
+
+  const roman = normalizeVoiceTranscript(rawText);
+  const match = BARGE_IN_RE.exec(roman);
+  if (!match) {
+    return { matched: false, remainder: "" };
+  }
+  const after = roman
+    .slice(match.index + match[0].length)
+    .replace(/^[\s,.:;!?-]+/, "")
+    .trim();
+  return { matched: true, remainder: after };
 }

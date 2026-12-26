@@ -1,4 +1,5 @@
 import type { CanonicalAllergen, UserDiet } from "./guardrails";
+import { normalizeVoiceTranscript } from "./transliterate";
 
 export interface HinglishParseResult {
   isHinglish: boolean;
@@ -9,6 +10,8 @@ export interface HinglishParseResult {
   maxSpice?: number;
   quantityOverride?: number;
   selectedOrdinal?: number;
+  selectedOrdinals: number[];
+  isAddIntent: boolean;
   maxPrice?: number;
   requestedCity?: string;
   isCityChangeIntent: boolean;
@@ -214,7 +217,9 @@ function normalizeDevanagariToHinglish(rawText: string): string {
 }
 
 export function isVoiceStopCommand(rawText: string): boolean {
-  const normalized = normalizeDevanagariToHinglish(rawText);
+  const normalized = normalizeDevanagariToHinglish(
+    normalizeVoiceTranscript(rawText),
+  );
   const cleaned = normalized
     .trim()
     .toLowerCase()
@@ -234,7 +239,7 @@ export function isVoiceStopCommand(rawText: string): boolean {
  */
 export function parseHinglishIntent(rawText: string): HinglishParseResult {
   const hasDevanagari = DEVANAGARI_RE.test(rawText);
-  const text = normalizeDevanagariToHinglish(rawText)
+  const text = normalizeVoiceTranscript(normalizeDevanagariToHinglish(rawText))
     .trim()
     .toLowerCase()
     .replace(/\s+/g, " ");
@@ -317,13 +322,66 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     }
   }
 
-  let selectedOrdinal: number | undefined;
+  // Extract ALL ordinals in spoken order (deduplicated)
+  const ordinalHits: Array<{ ordinal: number; index: number }> = [];
   for (const entry of ORDINAL_PATTERNS) {
-    if (entry.pattern.test(text)) {
-      selectedOrdinal = entry.ordinal;
-      hints.push(`selected_ordinal=#${entry.ordinal}`);
-      break;
+    const globalRe = new RegExp(entry.pattern.source, "gi");
+    let m: RegExpExecArray | null;
+    while ((m = globalRe.exec(text)) !== null) {
+      ordinalHits.push({ ordinal: entry.ordinal, index: m.index });
     }
+  }
+
+  // Also support compact lists like "number 1 and 2", "add 1, 2 aur 3", "1 aur 2 dono add karo", "#1, #2, #3"
+  const compactListCtx =
+    /\b(?:number|numbers|add|daal|daalo|cart|dono|both)\b|#\d/i.test(text);
+  if (compactListCtx) {
+    const compactPatterns = [
+      // e.g. "number 1, 2 aur 3" / "number 1 and 2"
+      /\b(?:number|numbers)\s+((?:[1-5](?:\s*(?:,|and|aur|&|\+)\s*)?)+)/gi,
+      // e.g. "add 1 and 2" / "add 1, 2, 3"
+      /\b(?:add)\s+((?:[1-5]\s*(?:,|and|aur|&|\+)\s*)+[1-5])\b/gi,
+      // e.g. "1 aur 2 dono add karo" / "1, 2 aur 3 cart mein"
+      /\b([1-5](?:\s*(?:,|and|aur|&|\+)\s*[1-5])+)\s*(?:dono|both|wala|wale|add|daal|cart)/gi,
+    ];
+    for (const pat of compactPatterns) {
+      let m: RegExpExecArray | null;
+      while ((m = pat.exec(text)) !== null) {
+        const segment = m[1] ?? "";
+        const digitRe = /\b([1-5])\b/g;
+        let dm: RegExpExecArray | null;
+        while ((dm = digitRe.exec(segment)) !== null) {
+          const val = Number.parseInt(dm[1]!, 10);
+          ordinalHits.push({ ordinal: val, index: m.index + dm.index });
+        }
+      }
+    }
+  }
+
+  ordinalHits.sort((a, b) => a.index - b.index);
+  const selectedOrdinals: number[] = [];
+  for (const hit of ordinalHits) {
+    if (!selectedOrdinals.includes(hit.ordinal)) {
+      selectedOrdinals.push(hit.ordinal);
+    }
+  }
+
+  if (
+    selectedOrdinals.length === 0 &&
+    /\b(?:dono|both)\b/i.test(text) &&
+    /\b(?:add|daal|cart|le\s*lo|order)\b/i.test(text)
+  ) {
+    selectedOrdinals.push(1, 2);
+  }
+
+  const selectedOrdinal = selectedOrdinals[0];
+  if (selectedOrdinal !== undefined) {
+    hints.push(`selected_ordinal=#${selectedOrdinal}`);
+  }
+  if (selectedOrdinals.length > 1) {
+    hints.push(
+      `selected_ordinals=[${selectedOrdinals.map((n) => `#${n}`).join(",")}]`,
+    );
   }
 
   let maxPrice: number | undefined;
@@ -369,11 +427,19 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     );
   const isRemoval = /\b(?:hata\s*do|nikal\s*do|remove\s+kar\s*do|cancel\s+kar\s*do)\b/i.test(text);
   const isSwap = /\b(?:badal\s*do|replace\s+kar\s*do|change\s+kar\s*do|swap)\b/i.test(text);
+  const isAddIntent =
+    !isCheckoutIntent &&
+    !isConfirmation &&
+    !isRemoval &&
+    /\b(?:add|daal\s*do|daalo|daalna|cart\s+mein|to\s+cart|bhi\s+add|also\s+add|bhi\s+daal|le\s+lo|dono|both)\b/i.test(
+      text,
+    );
 
   if (isCheckoutIntent) hints.push("checkout_preview_intent=true");
   if (isConfirmation) hints.push("user_confirmation_intent=true");
   if (isRemoval) hints.push("removal_intent=true");
   if (isSwap) hints.push("swap_intent=true");
+  if (isAddIntent) hints.push("add_intent=true");
 
   return {
     isHinglish,
@@ -384,6 +450,8 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     maxSpice,
     quantityOverride,
     selectedOrdinal,
+    selectedOrdinals,
+    isAddIntent,
     maxPrice,
     requestedCity,
     isCityChangeIntent,

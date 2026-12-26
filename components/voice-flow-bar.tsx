@@ -114,6 +114,13 @@ export function VoiceFlowBar({
                   : "Speak in English... (e.g. 'add number 2')"}
             </p>
           )}
+          {state === "speaking" && (
+            <p className="truncate text-[11px] italic text-[rgba(61,36,21,0.62)]">
+              {isHinglish
+                ? "Boliye \"Suno\" ya \"Listen\" interrupt karke bolne ke liye"
+                : "Say \"Suno\" or \"Listen\" to interrupt and speak"}
+            </p>
+          )}
         </div>
       </div>
 

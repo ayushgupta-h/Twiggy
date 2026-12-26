@@ -30,6 +30,7 @@ import {
   signOutFirebase,
 } from "@/src/lib/firebase/client";
 import { isVoiceStopCommand } from "@/src/domain/hinglish";
+import { normalizeVoiceTranscript } from "@/src/domain/transliterate";
 import {
   buildVoiceReplySummary,
   type VoiceToolSummary,
@@ -256,11 +257,12 @@ export function GenieWorkspace({
   const endVoiceRef = useRef<() => void>(() => {});
 
   const handleVoiceTranscript = useCallback((text: string) => {
-    if (isVoiceStopCommand(text)) {
+    const normalized = normalizeVoiceTranscript(text);
+    if (isVoiceStopCommand(normalized)) {
       endVoiceRef.current();
       return;
     }
-    handleSendRef.current(text);
+    handleSendRef.current(normalized);
   }, []);
 
   const voiceFlow = useVoiceFlow({

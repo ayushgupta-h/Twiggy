@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { parseHinglishIntent } from "@/src/domain/hinglish";
 import {
+  autocorrectHinglishTranscript,
+  detectBargeIn,
   detectWakeWord,
+  normalizeVoiceTranscript,
   transliterateDevanagariToRoman,
 } from "@/src/domain/transliterate";
 
@@ -55,6 +58,54 @@ describe("Hey Twiggy wake-word detection", () => {
     expect(devCmd.remainder.toLowerCase()).toContain("dusra wala add karo");
 
     expect(detectWakeWord("paneer biryani dikhao")).toEqual({
+      matched: false,
+      remainder: "",
+    });
+  });
+});
+
+describe("autocorrectHinglishTranscript & normalizeVoiceTranscript", () => {
+  it("fixes common STT/Hinglish spelling mistakes and stutter duplicates", () => {
+    expect(
+      autocorrectHinglishTranscript(
+        "hew twiggy banglore mein panir biriyani aur masala dossa add to card bujet 500 rupes",
+      ),
+    ).toBe(
+      "Hey Twiggy Bengaluru mein paneer biryani aur masala dosa add to cart budget 500 rupees",
+    );
+
+    expect(
+      autocorrectHinglishTranscript("add number to and number tree paneer paneer"),
+    ).toBe("add number 2 and number 3 paneer");
+
+    expect(
+      normalizeVoiceTranscript("सुनो मुझे पनिर बिरयानी चाहिये"),
+    ).not.toMatch(/[\u0900-\u097F]/);
+    expect(
+      normalizeVoiceTranscript("सुनो मुझे पनीर बिरयानी चाहिए").toLowerCase(),
+    ).toContain("suno");
+  });
+});
+
+describe("detectBargeIn", () => {
+  it("triggers on suno, listen, excuse me, Hindi सुनो, and Hey Twiggy with optional remainder", () => {
+    expect(detectBargeIn("suno")).toEqual({ matched: true, remainder: "" });
+    expect(detectBargeIn("Suno na number 2 add karo")).toEqual({
+      matched: true,
+      remainder: "number 2 add karo",
+    });
+    expect(detectBargeIn("listen")).toEqual({ matched: true, remainder: "" });
+    expect(detectBargeIn("listen, add paneer biryani")).toEqual({
+      matched: true,
+      remainder: "add paneer biryani",
+    });
+    expect(detectBargeIn("सुनो")).toEqual({ matched: true, remainder: "" });
+    expect(detectBargeIn("सुनो दूसरा वाला ऐड करो")).toEqual({
+      matched: true,
+      remainder: "dusra wala add karo",
+    });
+    expect(detectBargeIn("hey twiggy")).toEqual({ matched: true, remainder: "" });
+    expect(detectBargeIn("paneer biryani dikhao")).toEqual({
       matched: false,
       remainder: "",
     });

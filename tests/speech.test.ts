@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { buildVoiceReplySummary, formatForSpeech } from "@/src/domain/speech";
+import {
+  buildVoiceReplySummary,
+  formatForSpeech,
+  selectPreferredFemaleIndianVoice,
+} from "@/src/domain/speech";
 
 describe("formatForSpeech", () => {
   it("strips markdown, normalizes rupees, and spaces order IDs", () => {
@@ -189,5 +193,72 @@ describe("buildVoiceReplySummary", () => {
     ]);
     expect(placeHinglish).toContain("Order confirm ho gaya!");
     expect(placeHinglish).toContain("T W G, 4 8 2 9");
+  });
+});
+
+describe("selectPreferredFemaleIndianVoice", () => {
+  it("strongly prefers female Indian voices over male Windows/Chrome voices", () => {
+    const voices = [
+      { name: "Microsoft Prabhat Online (Natural) - English (India)", lang: "en-IN" },
+      { name: "Microsoft Ravi - English (India)", lang: "en-IN" },
+      { name: "Microsoft Neerja Online (Natural) - English (India)", lang: "en-IN" },
+      { name: "Microsoft David - English (United States)", lang: "en-US" },
+    ];
+    const picked = selectPreferredFemaleIndianVoice(voices, "Added Paneer Biryani");
+    expect(picked.voice?.name).toContain("Neerja");
+    expect(picked.isConfirmedFemale).toBe(true);
+
+    const hindiVoices = [
+      { name: "Microsoft Madhur Online (Natural) - Hindi (India)", lang: "hi-IN" },
+      { name: "Microsoft Swara Online (Natural) - Hindi (India)", lang: "hi-IN" },
+    ];
+    const pickedHi = selectPreferredFemaleIndianVoice(hindiVoices, "नमस्ते");
+    expect(pickedHi.voice?.name).toContain("Swara");
+    expect(pickedHi.isConfirmedFemale).toBe(true);
+
+    const fallbackVoices = [
+      { name: "Microsoft David - English (United States)", lang: "en-US" },
+      { name: "Microsoft Zira - English (United States)", lang: "en-US" },
+    ];
+    const pickedFallback = selectPreferredFemaleIndianVoice(fallbackVoices, "Hello");
+    expect(pickedFallback.voice?.name).toContain("Zira");
+    expect(pickedFallback.isConfirmedFemale).toBe(true);
+  });
+});
+
+describe("multi-dish buildVoiceReplySummary", () => {
+  it("summarizes multiple add_to_cart calls in one turn for Hinglish and English", () => {
+    const toolParts = [
+      {
+        toolName: "add_to_cart",
+        output: {
+          ok: true,
+          data: {
+            items: [{ name: "Paneer Biryani" }],
+            pricing: { grand_total: 360 },
+          },
+        },
+      },
+      {
+        toolName: "add_to_cart",
+        output: {
+          ok: true,
+          data: {
+            items: [{ name: "Paneer Biryani" }, { name: "Masala Dosa" }],
+            pricing: { grand_total: 520 },
+          },
+        },
+      },
+    ];
+
+    const hi = buildVoiceReplySummary("fallback", toolParts, "hinglish");
+    expect(hi).toContain("2 dishes cart mein add ho gayi hain");
+    expect(hi).toContain("Paneer Biryani aur Masala Dosa");
+    expect(hi).toContain("520 rupaye");
+
+    const en = buildVoiceReplySummary("fallback", toolParts, "en");
+    expect(en).toContain("Added 2 dishes to your cart");
+    expect(en).toContain("Paneer Biryani and Masala Dosa");
+    expect(en).toContain("Rs. 520");
   });
 });

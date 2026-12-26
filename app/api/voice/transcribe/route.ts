@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { transliterateDevanagariToRoman } from "@/src/domain/transliterate";
+import { normalizeVoiceTranscript } from "@/src/domain/transliterate";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export const HINGLISH_WHISPER_PROMPT =
-  "Hey Twiggy! Twiggy Genie food order in Romanized Hinglish (English letters only): Achha abhi na main Bengaluru mein hoon, mera location change karo, mujhe paneer biryani khani hai, budget 500 rupees, bina pyaaz lehsun, chatpata, pehla wala, dusra add karo, order kar do, checkout, haan confirm karo, band karo.";
+  "Hey Twiggy! Suno, listen! Twiggy Genie food order in Romanized Hinglish (English letters only): Achha abhi na main Bengaluru mein hoon, mera location change karo, mujhe paneer biryani khani hai, budget 500 rupees, bina pyaaz lehsun, chatpata, pehla wala, dusra add karo, pehla aur dusra dono add karo, order kar do, checkout, haan confirm karo, band karo.";
 
 export async function GET() {
   const groqConfigured = Boolean(process.env.GROQ_API_KEY?.trim());
@@ -69,7 +69,7 @@ export async function POST(req: Request) {
     }
 
     const payload = (await res.json()) as { text?: string };
-    const transcript = transliterateDevanagariToRoman(payload.text?.trim() ?? "");
+    const transcript = normalizeVoiceTranscript(payload.text?.trim() ?? "");
     if (!transcript) {
       return NextResponse.json({
         ok: false,

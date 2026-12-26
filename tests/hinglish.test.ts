@@ -87,3 +87,32 @@ describe("hinglish parser", () => {
     expect(budgetQuery.maxPrice).toBe(500);
   });
 });
+
+describe("multi-dish & autocorrected Hinglish parsing", () => {
+  it("extracts multiple ordinals from English and Hinglish commands", () => {
+    const r1 = parseHinglishIntent("add number 1 and number 2");
+    expect(r1.selectedOrdinals).toEqual([1, 2]);
+    expect(r1.selectedOrdinal).toBe(1);
+    expect(r1.isAddIntent).toBe(true);
+
+    const r2 = parseHinglishIntent("pehla aur dusra dono add karo");
+    expect(r2.selectedOrdinals).toEqual([1, 2]);
+    expect(r2.isAddIntent).toBe(true);
+
+    const r3 = parseHinglishIntent("number 1, 2 aur 3 cart mein daal do");
+    expect(r3.selectedOrdinals).toEqual([1, 2, 3]);
+    expect(r3.isAddIntent).toBe(true);
+
+    const r4 = parseHinglishIntent("dono add karo");
+    expect(r4.selectedOrdinals).toEqual([1, 2]);
+  });
+
+  it("handles autocorrected STT typos without misinterpreting prices as ordinals", () => {
+    const typo = parseHinglishIntent("panir biriyani under bujet 500");
+    expect(typo.maxPrice).toBe(500);
+    expect(typo.selectedOrdinals).toEqual([]);
+
+    const ordTypo = parseHinglishIntent("add number to and number tree");
+    expect(ordTypo.selectedOrdinals).toEqual([2, 3]);
+  });
+});
