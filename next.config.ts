@@ -4,6 +4,19 @@ const backendUrl = process.env.BACKEND_URL?.trim().replace(/\/+$/, "");
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ["postgres"],
+  async headers() {
+    return [
+      {
+        source: "/(.*)",
+        headers: [
+          {
+            key: "Cross-Origin-Opener-Policy",
+            value: "same-origin-allow-popups",
+          },
+        ],
+      },
+    ];
+  },
   async rewrites() {
     if (!backendUrl) {
       return { beforeFiles: [], afterFiles: [], fallback: [] };

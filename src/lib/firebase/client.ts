@@ -4,9 +4,11 @@ import { getApp, getApps, initializeApp, type FirebaseApp } from "firebase/app";
 import {
   createUserWithEmailAndPassword,
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updateProfile,
   type Auth,
@@ -47,11 +49,38 @@ export function getFirebaseAuth(): Auth {
   return getAuth(getFirebaseApp());
 }
 
-export async function signInWithGooglePopup(): Promise<UserCredential> {
-  const auth = getFirebaseAuth();
+export function warmUpFirebaseAuth(): void {
+  if (!isFirebaseBrowserConfigured()) return;
+  try {
+    getFirebaseAuth();
+  } catch {
+    // ignore pre-warm errors; user-initiated sign-in will report them clearly
+  }
+}
+
+function buildGoogleProvider(): GoogleAuthProvider {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
-  return signInWithPopup(auth, provider);
+  return provider;
+}
+
+export async function signInWithGooglePopup(): Promise<UserCredential> {
+  const auth = getFirebaseAuth();
+  return signInWithPopup(auth, buildGoogleProvider());
+}
+
+export async function signInWithGoogleRedirect(): Promise<never> {
+  const auth = getFirebaseAuth();
+  return signInWithRedirect(auth, buildGoogleProvider());
+}
+
+export async function consumeGoogleRedirectResult(): Promise<UserCredential | null> {
+  if (!isFirebaseBrowserConfigured()) return null;
+  try {
+    return await getRedirectResult(getFirebaseAuth());
+  } catch {
+    return null;
+  }
 }
 
 export async function signInWithEmailFirebase(

@@ -75,7 +75,10 @@ async function fetchGooglePublicCerts(forceRefresh = false): Promise<Record<stri
   }
 
   try {
-    const res = await fetch(GOOGLE_CERTS_URL, { cache: "no-store" });
+    const res = await fetch(GOOGLE_CERTS_URL, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(5000),
+    });
     if (!res.ok) return null;
     const json: unknown = await res.json();
     if (!json || typeof json !== "object" || Array.isArray(json)) return null;

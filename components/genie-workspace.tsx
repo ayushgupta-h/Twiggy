@@ -6,7 +6,11 @@ import { useRouter } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { Check, Copy, LogOut, Send, ShieldCheck, Sparkles, User, Volume2 } from "lucide-react";
-import { signOutFirebase } from "@/src/lib/firebase/client";
+import {
+  consumeGoogleRedirectResult,
+  isFirebaseBrowserConfigured,
+  signOutFirebase,
+} from "@/src/lib/firebase/client";
 import { AuthProfileModal, type ClientUser } from "./auth-profile-modal";
 import { CartSidebar, type CartSidebarData } from "./cart-sidebar";
 import { DemoPresetsBar } from "./demo-presets-bar";
@@ -155,7 +159,34 @@ export function GenieWorkspace({
   useEffect(() => {
     if (user) {
       refreshSidebar();
+      return;
     }
+    if (!isFirebaseBrowserConfigured()) return;
+    let cancelled = false;
+    void (async () => {
+      const cred = await consumeGoogleRedirectResult();
+      if (!cred || cancelled) return;
+      try {
+        const idToken = await cred.user.getIdToken();
+        const res = await fetch("/auth/firebase", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ idToken }),
+        });
+        const json = (await res.json()) as {
+          ok?: boolean;
+          data?: { user?: ClientUser };
+        };
+        if (!cancelled && json.ok && json.data?.user) {
+          setUser(json.data.user);
+        }
+      } catch {
+        // ignore redirect completion error
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [user, refreshSidebar]);
 
   useEffect(() => {

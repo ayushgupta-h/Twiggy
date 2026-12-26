@@ -8,7 +8,9 @@ import {
   isFirebaseBrowserConfigured,
   signInWithEmailFirebase,
   signInWithGooglePopup,
+  signInWithGoogleRedirect,
   signUpWithEmailFirebase,
+  warmUpFirebaseAuth,
 } from "@/src/lib/firebase/client";
 
 export interface ClientUser {
@@ -50,13 +52,16 @@ function formatFirebaseAuthError(err: unknown): string {
     err && typeof err === "object" && "code" in err && typeof err.code === "string"
       ? err.code
       : "";
+  const host = typeof window !== "undefined" ? window.location.host : "this domain";
   switch (code) {
     case "auth/popup-closed-by-user":
       return "Google sign-in popup was closed before completing.";
+    case "auth/cancelled-popup-request":
+      return "Another sign-in popup was already open. Please try again.";
     case "auth/popup-blocked":
-      return "Popup was blocked by your browser. Allow popups for localhost and try again.";
+      return "Popup was blocked by your browser. Redirecting or allow popups for this site.";
     case "auth/unauthorized-domain":
-      return "Add 'localhost' to Authorized domains in Firebase Console (Authentication -> Settings -> Authorized domains).";
+      return `Add '${host}' to Authorized domains in Firebase Console (Authentication -> Settings -> Authorized domains).`;
     case "auth/operation-not-allowed":
       return "This sign-in method isn't enabled yet in Firebase Console (Authentication -> Sign-in method).";
     case "auth/invalid-credential":
@@ -68,6 +73,9 @@ function formatFirebaseAuthError(err: unknown): string {
     case "auth/weak-password":
       return "Password should be at least 6 characters.";
     default:
+      if (err instanceof DOMException && err.name === "TimeoutError") {
+        return "Sign-in took too long to respond. Please try again.";
+      }
       return err instanceof Error ? err.message : "Authentication failed.";
   }
 }
@@ -95,10 +103,20 @@ export function AuthProfileModal({
   const [allergens, setAllergens] = useState<string[]>(user?.allergens ?? []);
   const [budget, setBudget] = useState(String(user?.default_budget ?? 500));
   const [submitting, setSubmitting] = useState(false);
-  const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleStage, setGoogleStage] = useState<
+    "idle" | "popup" | "verifying" | "redirecting"
+  >("idle");
   const [error, setError] = useState<string | null>(null);
 
+  const googleLoading = googleStage !== "idle";
   const canClose = mode === "profile" || closable;
+
+  useEffect(() => {
+    if (mode !== "auth") return;
+    warmUpFirebaseAuth();
+    // Pre-warm the backend in parallel while the user interacts with the modal
+    fetch("/api/health").catch(() => {});
+  }, [mode]);
 
   useEffect(() => {
     if (!canClose) return;
@@ -125,10 +143,11 @@ export function AuthProfileModal({
       default_budget?: number;
     },
   ): Promise<boolean> => {
-    const res = await fetch("/api/auth/firebase", {
+    const res = await fetch("/auth/firebase", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ idToken, profile }),
+      signal: AbortSignal.timeout(15000),
     });
     const json = (await res.json()) as {
       ok: boolean;
@@ -150,16 +169,33 @@ export function AuthProfileModal({
       );
       return;
     }
-    setGoogleLoading(true);
+    setGoogleStage("popup");
     setError(null);
+    let redirecting = false;
     try {
       const cred = await signInWithGooglePopup();
+      setGoogleStage("verifying");
       const idToken = await cred.user.getIdToken();
       await exchangeFirebaseToken(idToken);
     } catch (err) {
+      const code =
+        err && typeof err === "object" && "code" in err && typeof err.code === "string"
+          ? err.code
+          : "";
+      if (
+        code === "auth/popup-blocked" ||
+        code === "auth/operation-not-supported-in-this-environment"
+      ) {
+        redirecting = true;
+        setGoogleStage("redirecting");
+        await signInWithGoogleRedirect();
+        return;
+      }
       setError(formatFirebaseAuthError(err));
     } finally {
-      setGoogleLoading(false);
+      if (!redirecting) {
+        setGoogleStage("idle");
+      }
     }
   };
 
@@ -317,7 +353,13 @@ export function AuthProfileModal({
               className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-neutral-300 bg-white px-4 py-2.5 text-sm font-semibold text-neutral-800 shadow-xs hover:bg-neutral-50 transition disabled:opacity-50"
             >
               <GoogleGlyph />
-              {googleLoading ? "Redirecting to Google..." : "Continue with Google"}
+              {googleStage === "popup"
+                ? "Opening Google sign-in..."
+                : googleStage === "verifying"
+                  ? "Completing sign-in..."
+                  : googleStage === "redirecting"
+                    ? "Redirecting to Google..."
+                    : "Continue with Google"}
             </button>
 
             <div className="relative flex items-center justify-center">

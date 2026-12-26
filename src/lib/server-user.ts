@@ -18,40 +18,35 @@ export async function resolveInitialUser(): Promise<ClientUser | null> {
   let initialUser: ClientUser | null = null;
 
   const backendUrl = process.env.BACKEND_URL?.trim().replace(/\/+$/, "");
-  if (!process.env.DATABASE_URL && backendUrl) {
+  if (!process.env.DATABASE_URL && backendUrl && token) {
     const cookieHeader = (await headers()).get("cookie") ?? "";
-    if (
-      cookieHeader.includes(`${TOKEN_COOKIE_NAME}=`) ||
-      cookieHeader.includes(`${FIREBASE_SESSION_COOKIE_NAME}=`)
-    ) {
-      try {
-        const res = await fetch(`${backendUrl}/api/auth/me`, {
-          headers: { cookie: cookieHeader },
-          cache: "no-store",
-          signal: AbortSignal.timeout(4000),
-        });
-        if (res.ok) {
-          const json = (await res.json()) as {
-            ok?: boolean;
-            data?: { user?: ClientUser };
+    try {
+      const res = await fetch(`${backendUrl}/api/auth/me`, {
+        headers: { cookie: cookieHeader },
+        cache: "no-store",
+        signal: AbortSignal.timeout(2000),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as {
+          ok?: boolean;
+          data?: { user?: ClientUser };
+        };
+        if (json.ok && json.data?.user) {
+          const u = json.data.user;
+          initialUser = {
+            id: u.id,
+            email: u.email,
+            name: u.name,
+            city: u.city,
+            address: u.address,
+            diet: u.diet,
+            allergens: u.allergens,
+            default_budget: u.default_budget,
           };
-          if (json.ok && json.data?.user) {
-            const u = json.data.user;
-            initialUser = {
-              id: u.id,
-              email: u.email,
-              name: u.name,
-              city: u.city,
-              address: u.address,
-              diet: u.diet,
-              allergens: u.allergens,
-              default_budget: u.default_budget,
-            };
-          }
         }
-      } catch {
-        // Fall through to local Firebase ID token verification if backend is cold-starting
       }
+    } catch {
+      // Fall through to local Firebase ID token verification if backend is cold-starting
     }
   }
 

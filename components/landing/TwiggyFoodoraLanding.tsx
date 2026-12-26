@@ -3,7 +3,11 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AuthProfileModal, type ClientUser } from "@/components/auth-profile-modal";
-import { signOutFirebase } from "@/src/lib/firebase/client";
+import {
+  consumeGoogleRedirectResult,
+  isFirebaseBrowserConfigured,
+  signOutFirebase,
+} from "@/src/lib/firebase/client";
 import SmoothScroll, { lenisRef } from "./SmoothScroll";
 import Preloader from "./Preloader";
 import MenuOverlay from "./MenuOverlay";
@@ -34,6 +38,35 @@ export function TwiggyFoodoraLanding({
     };
   }, [authModalOpen]);
 
+  useEffect(() => {
+    if (user || !isFirebaseBrowserConfigured()) return;
+    let cancelled = false;
+    void (async () => {
+      const cred = await consumeGoogleRedirectResult();
+      if (!cred || cancelled) return;
+      try {
+        const idToken = await cred.user.getIdToken();
+        const res = await fetch("/auth/firebase", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ idToken }),
+        });
+        const json = (await res.json()) as {
+          ok?: boolean;
+          data?: { user?: ClientUser };
+        };
+        if (!cancelled && json.ok && json.data?.user) {
+          window.location.assign("/app");
+        }
+      } catch {
+        // ignore redirect completion error; user can click Sign in again
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
   const handleOpenAuth = (prompt?: string) => {
     setPendingPrompt(prompt ?? null);
     if (user) {
@@ -50,8 +83,7 @@ export function TwiggyFoodoraLanding({
     const dest = pendingPrompt
       ? `/app?prompt=${encodeURIComponent(pendingPrompt)}`
       : "/app";
-    router.push(dest);
-    router.refresh();
+    window.location.assign(dest);
   };
 
   const handleLogout = async () => {
