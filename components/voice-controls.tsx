@@ -3,6 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, MicOff, Volume2, VolumeX } from "lucide-react";
 import { formatForSpeech, type VoiceLanguageMode } from "@/src/domain/speech";
+import {
+  detectWakeWord,
+  transliterateDevanagariToRoman,
+} from "@/src/domain/transliterate";
 
 export type VoiceFlowState =
   | "idle"
@@ -134,12 +138,41 @@ export interface VoiceFlowController {
   interimTranscript: string;
   sttEngine: "groq" | "browser";
   voiceLang: VoiceLanguageMode;
+  wakeWordEnabled: boolean;
+  wakeWordListening: boolean;
+  toggleWakeWord: () => void;
   toggleVoiceLang: () => void;
   setFlowState: (s: VoiceFlowState) => void;
   toggleContinuousMode: () => void;
   startListening: () => void;
   stopListening: () => void;
   endVoiceMode: () => void;
+}
+
+function playWakeChime(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const AudioCtx =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5
+    osc.frequency.setValueAtTime(880, ctx.currentTime + 0.08); // A5
+    gain.gain.setValueAtTime(0.06, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.23);
+    window.setTimeout(() => void ctx.close().catch(() => {}), 350);
+  } catch {
+    // ignore audio chime errors
+  }
 }
 
 export function useVoiceFlow({
@@ -155,9 +188,15 @@ export function useVoiceFlow({
   const [interimTranscript, setInterimTranscript] = useState("");
   const [sttEngine, setSttEngine] = useState<"groq" | "browser">("browser");
   const [voiceLang, setVoiceLang] = useState<VoiceLanguageMode>("hinglish");
+  const [wakeWordEnabled, setWakeWordEnabled] = useState(false);
+  const [wakeWordListening, setWakeWordListening] = useState(false);
 
   const continuousModeRef = useRef(false);
+  const flowStateRef = useRef<VoiceFlowState>("idle");
   const voiceLangRef = useRef<VoiceLanguageMode>("hinglish");
+  const wakeWordEnabledRef = useRef(false);
+  const wakeRecRef = useRef<SpeechRecognitionInstance | null>(null);
+  const wakeRestartTimerRef = useRef<number | null>(null);
   const groqConfiguredRef = useRef<boolean | null>(null);
   const preferBrowserRef = useRef(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -182,8 +221,55 @@ export function useVoiceFlow({
     continuousModeRef.current = continuousMode;
   }, [continuousMode]);
   useEffect(() => {
+    flowStateRef.current = flowState;
+  }, [flowState]);
+  useEffect(() => {
     voiceLangRef.current = voiceLang;
   }, [voiceLang]);
+  useEffect(() => {
+    wakeWordEnabledRef.current = wakeWordEnabled;
+  }, [wakeWordEnabled]);
+
+  const stopWakeListener = useCallback(() => {
+    if (wakeRestartTimerRef.current !== null) {
+      window.clearTimeout(wakeRestartTimerRef.current);
+      wakeRestartTimerRef.current = null;
+    }
+    if (wakeRecRef.current) {
+      try {
+        wakeRecRef.current.onend = null;
+        wakeRecRef.current.onerror = null;
+        wakeRecRef.current.onresult = null;
+        wakeRecRef.current.abort?.();
+        wakeRecRef.current.stop();
+      } catch {
+        // ignore
+      }
+      wakeRecRef.current = null;
+    }
+    setWakeWordListening(false);
+  }, []);
+
+  // Auto-arm "Hey Twiggy" silently when microphone permission is already granted
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !navigator.permissions?.query) return;
+    let active = true;
+    try {
+      void navigator.permissions
+        .query({ name: "microphone" as PermissionName })
+        .then((status) => {
+          if (active && status.state === "granted") {
+            setWakeWordEnabled(true);
+          }
+        })
+        .catch(() => {});
+    } catch {
+      // Safari does not support microphone permission query
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const cleanupResources = useCallback(() => {
     if (rafRef.current !== null) {
@@ -286,8 +372,8 @@ export function useVoiceFlow({
 
     const deliver = (raw: string) => {
       if (delivered) return;
-      const trimmed = raw.trim();
-      if (!trimmed) {
+      const roman = transliterateDevanagariToRoman(raw.trim()).trim();
+      if (!roman) {
         if (!isStoppingRef.current) setFlowState("idle");
         return;
       }
@@ -295,7 +381,7 @@ export function useVoiceFlow({
       cleanupResources();
       setInterimTranscript("");
       setFlowState("thinking");
-      onTranscriptRef.current(trimmed);
+      onTranscriptRef.current(roman);
     };
 
     const armSilenceTimer = () => {
@@ -327,7 +413,7 @@ export function useVoiceFlow({
       if (finals.trim()) finalTranscript = finals.trim();
       const combined = `${finalTranscript} ${interim.trim()}`.trim();
       if (combined) {
-        setInterimTranscript(combined);
+        setInterimTranscript(transliterateDevanagariToRoman(combined));
         startSyntheticWaveform(0.8);
         armSilenceTimer();
       }
@@ -429,8 +515,9 @@ export function useVoiceFlow({
             fallback?: string;
           };
           if (json.ok && json.transcript?.trim()) {
+            const roman = transliterateDevanagariToRoman(json.transcript.trim()).trim();
             setFlowState("thinking");
-            onTranscriptRef.current(json.transcript.trim());
+            onTranscriptRef.current(roman);
           } else {
             preferBrowserRef.current = true;
             startBrowserSpeechFallback();
@@ -507,6 +594,7 @@ export function useVoiceFlow({
   }, [cleanupResources, startBrowserSpeechFallback, startSyntheticWaveform]);
 
   const startListening = useCallback(() => {
+    stopWakeListener();
     onBargeInRef.current();
     isStoppingRef.current = false;
 
@@ -568,6 +656,113 @@ export function useVoiceFlow({
     });
   }, []);
 
+  const toggleWakeWord = useCallback(() => {
+    setWakeWordEnabled((prev) => {
+      const next = !prev;
+      wakeWordEnabledRef.current = next;
+      if (!next) {
+        stopWakeListener();
+      }
+      return next;
+    });
+  }, [stopWakeListener]);
+
+  // Passive background "Hey Twiggy" wake-word listener (only when Voice Flow is idle)
+  useEffect(() => {
+    if (!wakeWordEnabled || continuousMode || flowState !== "idle") {
+      stopWakeListener();
+      return;
+    }
+    if (typeof window === "undefined") return;
+    const win = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionInstance;
+      webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
+    };
+    const Ctor = win.SpeechRecognition ?? win.webkitSpeechRecognition;
+    if (!Ctor) return;
+
+    let cancelled = false;
+
+    const startPassive = () => {
+      if (
+        cancelled ||
+        !wakeWordEnabledRef.current ||
+        continuousModeRef.current ||
+        flowStateRef.current !== "idle" ||
+        document.visibilityState === "hidden"
+      ) {
+        return;
+      }
+
+      const rec = new Ctor();
+      rec.lang = voiceLangRef.current === "hinglish" ? "hi-IN" : "en-IN";
+      rec.interimResults = true;
+      rec.continuous = true;
+      rec.maxAlternatives = 1;
+
+      let triggered = false;
+      rec.onresult = (ev) => {
+        if (triggered) return;
+        const startIdx = ev.resultIndex ?? 0;
+        let snippet = "";
+        for (let i = startIdx; i < ev.results.length; i++) {
+          snippet += `${ev.results[i]?.[0]?.transcript ?? ""} `;
+        }
+        const check = detectWakeWord(snippet);
+        if (!check.matched) return;
+
+        triggered = true;
+        stopWakeListener();
+        playWakeChime();
+        continuousModeRef.current = true;
+        setContinuousMode(true);
+
+        if (check.remainder.length >= 3) {
+          setFlowState("thinking");
+          onTranscriptRef.current(check.remainder);
+        } else {
+          startListening();
+        }
+      };
+
+      rec.onerror = (ev) => {
+        if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+          wakeWordEnabledRef.current = false;
+          setWakeWordEnabled(false);
+          stopWakeListener();
+        }
+      };
+
+      rec.onend = () => {
+        wakeRecRef.current = null;
+        setWakeWordListening(false);
+        if (
+          !cancelled &&
+          !triggered &&
+          wakeWordEnabledRef.current &&
+          !continuousModeRef.current &&
+          flowStateRef.current === "idle"
+        ) {
+          wakeRestartTimerRef.current = window.setTimeout(startPassive, 450);
+        }
+      };
+
+      wakeRecRef.current = rec;
+      try {
+        rec.start();
+        setWakeWordListening(true);
+      } catch {
+        setWakeWordListening(false);
+      }
+    };
+
+    startPassive();
+    return () => {
+      cancelled = true;
+      stopWakeListener();
+    };
+  }, [wakeWordEnabled, continuousMode, flowState, voiceLang, startListening, stopWakeListener]);
+
   return {
     continuousMode,
     flowState,
@@ -575,6 +770,9 @@ export function useVoiceFlow({
     interimTranscript,
     sttEngine,
     voiceLang,
+    wakeWordEnabled,
+    wakeWordListening,
+    toggleWakeWord,
     toggleVoiceLang,
     setFlowState,
     toggleContinuousMode,

@@ -110,7 +110,7 @@ export function VoiceFlowBar({
               {interimTranscript
                 ? `“${interimTranscript}”`
                 : isHinglish
-                  ? "Boliye Hindi ya English mein... (e.g. 'दूसरा वाला add करो')"
+                  ? "Boliye Hindi ya English mein... (e.g. 'dusra wala add karo')"
                   : "Speak in English... (e.g. 'add number 2')"}
             </p>
           )}
