@@ -738,14 +738,6 @@ export function GenieWorkspace({
               >
                 <User className="h-3.5 w-3.5" />
               </button>
-              <button
-                type="button"
-                onClick={handleLogout}
-                title="Log out"
-                className="grid h-7 w-7 place-items-center rounded-full text-[rgba(61,36,21,0.68)] hover:bg-[color:var(--red)]/10 hover:text-[color:var(--red)] cursor-pointer"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-              </button>
             </div>
           </div>
         )}
@@ -834,6 +826,17 @@ export function GenieWorkspace({
                 className="grid h-8 w-8 place-items-center rounded-full border border-[rgba(61,36,21,0.14)] bg-[#fffaf1] text-[color:var(--brown)] hover:border-[color:var(--red)]/45 cursor-pointer"
               >
                 <User className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleLogout}
+                title="Log out"
+                aria-label="Log out"
+                className="flex items-center gap-1.5 rounded-full border border-[rgba(61,36,21,0.16)] bg-[#fffaf1] px-3 py-1.5 text-[11.5px] font-bold text-[color:var(--brown)] transition hover:border-[color:var(--red)]/50 hover:bg-[color:var(--red)]/8 hover:text-[color:var(--red)] cursor-pointer"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Log out</span>
               </button>
             </div>
           )}
