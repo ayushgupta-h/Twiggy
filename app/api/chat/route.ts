@@ -82,7 +82,7 @@ export async function POST(req: Request) {
       system: buildGenieSystemPrompt(auth.user, preferences, hinglish),
       messages: modelMessages,
       tools,
-      maxOutputTokens: 900,
+      maxOutputTokens: 2500,
       stopWhen: stepCountIs(6),
       onFinish: async () => {
         await closeClient();
