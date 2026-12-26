@@ -10,6 +10,8 @@ export interface HinglishParseResult {
   quantityOverride?: number;
   selectedOrdinal?: number;
   maxPrice?: number;
+  requestedCity?: string;
+  isCityChangeIntent: boolean;
   isCheckoutIntent: boolean;
   isConfirmation: boolean;
   isRemoval: boolean;
@@ -133,6 +135,29 @@ const ORDINAL_PATTERNS: Array<{ ordinal: number; pattern: RegExp }> = [
 const DEVANAGARI_RE = /[\u0900-\u097F]/;
 
 const DEVANAGARI_PHRASE_MAP: Array<[RegExp, string]> = [
+  [/बेंगलुरु|बैंगलोर|बंगलौर|बेंगलोर/g, " bengaluru "],
+  [/मुंबई|बम्बई|बॉम्बे/g, " mumbai "],
+  [/नई\s+दिल्ली|दिल्ली/g, " delhi "],
+  [/हैदराबाद/g, " hyderabad "],
+  [/पुणे|पूना/g, " pune "],
+  [/चेन्नई|मद्रास/g, " chennai "],
+  [/लोकेशन|स्थान/g, " location "],
+  [/चेंज\s+करो|चेंज|बदलो|बदल\s+दो/g, " change karo "],
+  [/बिरयानी/g, " biryani "],
+  [/डोसा/g, " dosa "],
+  [/इडली/g, " idli "],
+  [/मसाला/g, " masala "],
+  [/चाट/g, " chaat "],
+  [/नूडल्स/g, " noodles "],
+  [/मंचूरियन/g, " manchurian "],
+  [/थाली/g, " thali "],
+  [/पुलाव/g, " pulao "],
+  [/रोटी/g, " roti "],
+  [/नान/g, " naan "],
+  [/बजट/g, " budget "],
+  [/रुपए|रुपये/g, " rupees "],
+  [/खानी\s+है|खाना\s+है/g, " khana hai "],
+  [/है/g, " hai "],
   [/बिना\s+प्या[जज़]\s*(?:और\s*)?लहसुन/g, " bina pyaaz lehsun "],
   [/बिना\s+प्या[जज़]/g, " bina pyaaz "],
   [/शुद्ध\s+शाकाहारी/g, " shudh shakahari "],
@@ -303,13 +328,35 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
 
   let maxPrice: number | undefined;
   const priceMatch =
-    /(?:(?:under|below|max|less than)\s*(?:₹|rs\.?|inr)?\s*(\d{2,5}))|(?:(\d{2,5})\s*(?:ke\s+andar|tak|rupaye\s+tak|rs\s+tak|budget))/i.exec(
+    /(?:(?:under|below|max|less than)\s*(?:₹|rs\.?|inr)?\s*(\d{2,5}))|(?:(\d{2,5})\s*(?:ke\s+andar|tak|rupaye\s+tak|rs\s+tak|budget))|(?:budget\s*(?:is|hai|:)?\s*(?:₹|rs\.?|inr)?\s*(\d{2,5}))/i.exec(
       text,
     );
-  const priceVal = priceMatch?.[1] ?? priceMatch?.[2];
+  const priceVal = priceMatch?.[1] ?? priceMatch?.[2] ?? priceMatch?.[3];
   if (priceVal) {
     maxPrice = Number.parseInt(priceVal, 10);
     hints.push(`max_price=${maxPrice}`);
+  }
+
+  let requestedCity: string | undefined;
+  if (/\b(?:bengaluru|bangalore)\b/i.test(text)) requestedCity = "Bengaluru";
+  else if (/\b(?:mumbai|bombay)\b/i.test(text)) requestedCity = "Mumbai";
+  else if (/\bdelhi\b/i.test(text)) requestedCity = "Delhi";
+  else if (/\bhyderabad\b/i.test(text)) requestedCity = "Hyderabad";
+  else if (/\bpune\b/i.test(text)) requestedCity = "Pune";
+  else if (/\bchennai\b/i.test(text)) requestedCity = "Chennai";
+
+  const isCityChangeIntent = Boolean(
+    requestedCity &&
+      /\b(?:location|city|address|change|switch|set|update|kar\s*do|karo|shahar)\b/i.test(
+        text,
+      ),
+  );
+  if (requestedCity) {
+    hints.push(
+      isCityChangeIntent
+        ? `change_city=${requestedCity}`
+        : `city=${requestedCity}`,
+    );
   }
 
   const isCheckoutIntent =
@@ -338,6 +385,8 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     quantityOverride,
     selectedOrdinal,
     maxPrice,
+    requestedCity,
+    isCityChangeIntent,
     isCheckoutIntent,
     isConfirmation,
     isRemoval,

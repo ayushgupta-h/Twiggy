@@ -1,4 +1,12 @@
-import { convertToModelMessages, stepCountIs, streamText, type UIMessage } from "ai";
+import {
+  convertToModelMessages,
+  createUIMessageStream,
+  createUIMessageStreamResponse,
+  stepCountIs,
+  streamText,
+  type UIMessage,
+} from "ai";
+import { runDeterministicMcpFallback } from "@/src/agent/fallback-agent";
 import { createGenieMcpClient } from "@/src/agent/mcp-client";
 import { getGenieModel } from "@/src/agent/model";
 import { buildGenieSystemPrompt } from "@/src/agent/prompt";
@@ -21,6 +29,38 @@ function extractLatestUserText(messages: readonly UIMessage[]): string {
   return "";
 }
 
+function normalizeConsecutiveUserMessages(messages: readonly UIMessage[]): UIMessage[] {
+  const out: UIMessage[] = [];
+  for (const msg of messages) {
+    const prev = out[out.length - 1];
+    if (msg.role === "user" && prev?.role === "user") {
+      const prevText = prev.parts
+        .filter((p): p is { type: "text"; text: string } => p.type === "text")
+        .map((p) => p.text)
+        .join("\n");
+      const nextText = msg.parts
+        .filter((p): p is { type: "text"; text: string } => p.type === "text")
+        .map((p) => p.text)
+        .join("\n");
+      out[out.length - 1] = {
+        ...msg,
+        parts: [{ type: "text", text: [prevText, nextText].filter(Boolean).join("\n") }],
+      };
+    } else {
+      out.push(msg);
+    }
+  }
+  return out;
+}
+
+function formatUpstreamError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err ?? "");
+  if (/429|rate limit|free-models-per-day/i.test(raw)) {
+    return "OpenRouter free daily limit reached. Switched to direct /mcp mode.";
+  }
+  return raw || "Genie hit a temporary error while responding.";
+}
+
 export async function POST(req: Request) {
   const auth = await authenticateRequest(req);
   if (!auth.ok) {
@@ -40,8 +80,9 @@ export async function POST(req: Request) {
     );
   }
 
-  const messages = body.messages ?? [];
-  const latestText = extractLatestUserText(messages);
+  const rawMessages = body.messages ?? [];
+  const normalizedMessages = normalizeConsecutiveUserMessages(rawMessages);
+  const latestText = extractLatestUserText(rawMessages);
   const hinglish = parseHinglishIntent(latestText);
   const preferences = await getUserPreferenceSummary(auth.user);
 
@@ -72,30 +113,125 @@ export async function POST(req: Request) {
   };
 
   try {
-    const { model } = getGenieModel();
     mcpClient = await createGenieMcpClient(origin, auth.rawToken);
     const tools = await mcpClient.tools();
 
-    const modelMessages = await convertToModelMessages(messages);
-    const result = streamText({
-      model,
-      system: buildGenieSystemPrompt(auth.user, preferences, hinglish),
-      messages: modelMessages,
-      tools,
-      maxOutputTokens: 2500,
-      stopWhen: stepCountIs(6),
-      onFinish: async () => {
-        await closeClient();
-      },
-      onAbort: async () => {
-        await closeClient();
-      },
-      onError: async () => {
-        await closeClient();
+    const stream = createUIMessageStream({
+      execute: async ({ writer }) => {
+        let emittedUsefulOutput = false;
+        let sawError = false;
+        let lastErrorMessage = "";
+
+        const execTools = tools as unknown as Parameters<
+          typeof runDeterministicMcpFallback
+        >[0]["mcpTools"];
+        try {
+          const forceDirectCitySwitch = Boolean(
+            hinglish.requestedCity && hinglish.isCityChangeIntent,
+          );
+          if (forceDirectCitySwitch) {
+            await runDeterministicMcpFallback({
+              writer,
+              mcpTools: execTools,
+              user: auth.user,
+              userRow: auth.userRow,
+              messages: rawMessages,
+              latestText,
+              hinglish,
+              preferences,
+            });
+            return;
+          }
+
+          const { model } = getGenieModel();
+          const modelMessages = await convertToModelMessages(normalizedMessages);
+          const result = streamText({
+            model,
+            system: buildGenieSystemPrompt(auth.user, preferences, hinglish),
+            messages: modelMessages,
+            tools,
+            maxOutputTokens: 2500,
+            stopWhen: stepCountIs(6),
+            onError: ({ error }) => {
+              sawError = true;
+              lastErrorMessage = formatUpstreamError(error);
+            },
+          });
+
+          const uiStream = result.toUIMessageStream({
+            onError: (err) => {
+              sawError = true;
+              lastErrorMessage = formatUpstreamError(err);
+              return lastErrorMessage;
+            },
+          });
+
+          const reader = uiStream.getReader();
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (value.type === "error") {
+              sawError = true;
+              if (value.errorText) lastErrorMessage = value.errorText;
+              if (!emittedUsefulOutput) {
+                // Suppress masked upstream error and fall back cleanly below
+                continue;
+              }
+            }
+            if (value.type === "text-delta" || value.type === "tool-output-available") {
+              emittedUsefulOutput = true;
+            }
+            writer.write(value);
+          }
+
+          if (sawError && !emittedUsefulOutput) {
+            await runDeterministicMcpFallback({
+              writer,
+              mcpTools: execTools,
+              user: auth.user,
+              userRow: auth.userRow,
+              messages: rawMessages,
+              latestText,
+              hinglish,
+              preferences,
+            });
+          } else if (!emittedUsefulOutput && !sawError) {
+            await runDeterministicMcpFallback({
+              writer,
+              mcpTools: execTools,
+              user: auth.user,
+              userRow: auth.userRow,
+              messages: rawMessages,
+              latestText,
+              hinglish,
+              preferences,
+            });
+          }
+        } catch (err) {
+          if (!emittedUsefulOutput) {
+            await runDeterministicMcpFallback({
+              writer,
+              mcpTools: execTools,
+              user: auth.user,
+              userRow: auth.userRow,
+              messages: rawMessages,
+              latestText,
+              hinglish,
+              preferences,
+            });
+          } else {
+            writer.write({
+              type: "error",
+              errorText: lastErrorMessage || formatUpstreamError(err),
+            });
+          }
+        } finally {
+          await closeClient();
+        }
       },
     });
 
-    return result.toUIMessageStreamResponse();
+    return createUIMessageStreamResponse({ stream });
   } catch (err) {
     await closeClient();
     const message = err instanceof Error ? err.message : "Failed to run Genie chat agent.";

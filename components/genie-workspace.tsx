@@ -318,9 +318,10 @@ export function GenieWorkspace({
 
   const refreshSidebar = useCallback(async () => {
     try {
-      const [cartRes, ordersRes] = await Promise.all([
+      const [cartRes, ordersRes, meRes] = await Promise.all([
         fetch("/api/cart"),
         fetch("/api/orders"),
+        fetch("/api/auth/me"),
       ]);
       if (cartRes.ok) {
         const cJson = (await cartRes.json()) as { ok: boolean; data?: CartSidebarData };
@@ -329,6 +330,18 @@ export function GenieWorkspace({
       if (ordersRes.ok) {
         const oJson = (await ordersRes.json()) as { ok: boolean; data?: TrackedOrderData[] };
         if (oJson.ok && oJson.data) setOrders(oJson.data);
+      }
+      if (meRes.ok) {
+        const mJson = (await meRes.json()) as { ok: boolean; data?: { user?: ClientUser } };
+        if (mJson.ok && mJson.data?.user) {
+          const next = mJson.data.user;
+          setUser((prev) => {
+            if (!prev || prev.city !== next.city || prev.diet !== next.diet) {
+              setWeatherRefreshKey((k) => k + 1);
+            }
+            return next;
+          });
+        }
       }
     } catch {
       // ignore network blip
@@ -455,10 +468,11 @@ export function GenieWorkspace({
   }, [status, messages, user, refreshSidebar, clearAutoListen, voiceFlow]);
 
   useEffect(() => {
-    if (error && !continuousVoiceRef.current) {
+    if (error) {
+      clearAutoListen();
       voiceFlow.setFlowState("idle");
     }
-  }, [error, voiceFlow]);
+  }, [error, clearAutoListen, voiceFlow]);
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });

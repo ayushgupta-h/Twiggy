@@ -71,4 +71,19 @@ describe("hinglish parser", () => {
     expect(isVoiceStopCommand("वॉइस बंद करो")).toBe(true);
     expect(isVoiceStopCommand("रुको")).toBe(true);
   });
+
+  it("extracts Devanagari city switch requests and budget phrasing", () => {
+    const citySwitch = parseHinglishIntent(
+      "अच्छा अभी ना मैं बेंगलुरु में हूं तुम्हारा लोकेशन चेंज करो और बेंगलुरु कर दो",
+    );
+    expect(citySwitch.isHinglish).toBe(true);
+    expect(citySwitch.requestedCity).toBe("Bengaluru");
+    expect(citySwitch.isCityChangeIntent).toBe(true);
+
+    const budgetQuery = parseHinglishIntent(
+      "मुझे पनीर बिरयानी खानी है मेरा बजट है 500 रुपए",
+    );
+    expect(budgetQuery.isHinglish).toBe(true);
+    expect(budgetQuery.maxPrice).toBe(500);
+  });
 });
