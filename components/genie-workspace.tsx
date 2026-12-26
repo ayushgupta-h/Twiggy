@@ -14,6 +14,7 @@ import {
   MessageCircle,
   Plus,
   ReceiptText,
+  RotateCcw,
   Send,
   ShieldCheck,
   ShoppingCart,
@@ -58,6 +59,71 @@ const STARTER_PROMPTS = [
   "Reorder my last meal",
   "What's in my cart?",
 ];
+
+function formatChatError(err: Error): string {
+  const raw = err.message ?? "";
+  const lower = raw.toLowerCase();
+  if (
+    lower.includes("<!doctype html") ||
+    lower.includes("<html") ||
+    lower.includes("bad gateway") ||
+    lower.includes("service is currently unavailable") ||
+    /\b(502|503|504)\b/.test(lower)
+  ) {
+    return "Genie's backend is waking up or restarting. Please wait a moment and tap Retry.";
+  }
+  try {
+    const parsed = JSON.parse(raw) as {
+      error?: { message?: string };
+      message?: string;
+    };
+    const msg = parsed.error?.message ?? parsed.message;
+    if (typeof msg === "string" && msg.trim()) return msg.trim();
+  } catch {
+    // not JSON
+  }
+  if (
+    lower.includes("failed to fetch") ||
+    lower.includes("networkerror") ||
+    lower.includes("aborterror") ||
+    lower.includes("timeouterror")
+  ) {
+    return "Connection was interrupted while reaching Genie. Tap Retry to try again.";
+  }
+  const stripped = raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  if (!stripped) return "Something went wrong while reaching Genie. Please try again.";
+  return stripped.length > 220 ? `${stripped.slice(0, 217)}...` : stripped;
+}
+
+const chatFetchWithRetry: typeof fetch = async (input, init) => {
+  const attempt = async () => fetch(input, init);
+  let res = await attempt();
+  if (res.status === 502 || res.status === 503 || res.status === 504) {
+    await new Promise((r) => setTimeout(r, 2500));
+    res = await attempt();
+  }
+  const ct = res.headers.get("content-type") ?? "";
+  if (
+    !res.ok &&
+    (ct.includes("text/html") || res.status === 502 || res.status === 503 || res.status === 504)
+  ) {
+    return new Response(
+      JSON.stringify({
+        ok: false,
+        error: {
+          code: "BACKEND_UNAVAILABLE",
+          message:
+            "Genie's backend is waking up or restarting. Please wait a moment and tap Retry.",
+        },
+      }),
+      {
+        status: res.status,
+        headers: { "Content-Type": "application/json" },
+      },
+    );
+  }
+  return res;
+};
 
 function extractOrderIdFromOutput(output: unknown): string | null {
   if (!output || typeof output !== "object") return null;
@@ -139,8 +205,19 @@ export function GenieWorkspace({
   const userRef = useRef<ClientUser | null>(initialUser);
   const voiceEnabledRef = useRef(false);
 
-  const { messages, sendMessage, status, error, setMessages } = useChat({
-    transport: new DefaultChatTransport({ api: "/api/chat" }),
+  const {
+    messages,
+    sendMessage,
+    regenerate,
+    clearError,
+    status,
+    error,
+    setMessages,
+  } = useChat({
+    transport: new DefaultChatTransport({
+      api: "/api/chat",
+      fetch: chatFetchWithRetry,
+    }),
   });
 
   const isBusy = status === "streaming" || status === "submitted";
@@ -949,8 +1026,19 @@ export function GenieWorkspace({
             )}
 
             {error && (
-              <div className="rounded-[16px] border border-[color:var(--red)]/30 bg-[color:var(--red)]/8 px-3.5 py-2.5 text-xs font-medium text-[color:var(--red-deep)]">
-                {error.message}
+              <div className="flex items-center justify-between gap-3 rounded-[16px] border border-[color:var(--red)]/30 bg-[#fffaf1] px-4 py-3 text-xs font-medium text-[color:var(--red-deep)] shadow-xs">
+                <span className="leading-relaxed">{formatChatError(error)}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearError();
+                    void regenerate();
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[color:var(--red)] px-3 py-1.5 text-[11px] font-bold text-white transition hover:bg-[color:var(--red-deep)] cursor-pointer"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Retry
+                </button>
               </div>
             )}
 
