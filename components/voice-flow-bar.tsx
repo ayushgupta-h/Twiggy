@@ -1,6 +1,7 @@
 "use client";
 
 import { Mic, Square, Volume2, X } from "lucide-react";
+import type { VoiceLanguageMode } from "@/src/domain/speech";
 import type { VoiceFlowState } from "./voice-controls";
 
 export function VoiceFlowBar({
@@ -8,6 +9,8 @@ export function VoiceFlowBar({
   levels,
   interimTranscript,
   sttEngine,
+  voiceLang,
+  onToggleLang,
   continuousMode,
   muted,
   onInterrupt,
@@ -17,6 +20,8 @@ export function VoiceFlowBar({
   levels: number[];
   interimTranscript: string;
   sttEngine: "groq" | "browser";
+  voiceLang: VoiceLanguageMode;
+  onToggleLang: () => void;
   continuousMode: boolean;
   muted: boolean;
   onInterrupt: () => void;
@@ -25,6 +30,7 @@ export function VoiceFlowBar({
   if (!continuousMode && state === "idle") return null;
 
   const bars = levels.length === 7 ? levels : [0.22, 0.45, 0.72, 0.9, 0.65, 0.38, 0.25];
+  const isHinglish = voiceLang === "hinglish";
 
   const statusLabel =
     state === "listening"
@@ -37,6 +43,15 @@ export function VoiceFlowBar({
             ? "Speaking..."
             : "Voice Flow ready";
 
+  const engineLabel =
+    sttEngine === "groq"
+      ? isHinglish
+        ? "Groq Hinglish"
+        : "Groq Whisper"
+      : isHinglish
+        ? "Hindi + En"
+        : "English IN";
+
   return (
     <div
       role="status"
@@ -44,9 +59,11 @@ export function VoiceFlowBar({
       className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-[16px] border border-[color:var(--red)]/25 bg-[#fffaf1] px-3.5 py-2 text-xs text-[color:var(--brown)] shadow-[0_4px_14px_rgba(80,40,10,0.06)]"
     >
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
-        {/* Live state indicator / 7-bar audio waveform */}
         {state === "listening" ? (
-          <div className="flex h-6 items-center gap-[3px] rounded-full bg-[color:var(--red)]/10 px-2.5" aria-hidden="true">
+          <div
+            className="flex h-6 items-center gap-[3px] rounded-full bg-[color:var(--red)]/10 px-2.5"
+            aria-hidden="true"
+          >
             {bars.map((lv, idx) => (
               <span
                 key={idx}
@@ -72,10 +89,10 @@ export function VoiceFlowBar({
         )}
 
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-bold text-[color:var(--brown)]">{statusLabel}</span>
-            <span className="rounded-full bg-[color:var(--cream)] px-2 py-0.5 text-[10px] font-bold text-[color:var(--rust)] border border-[rgba(61,36,21,0.14)]">
-              {sttEngine === "groq" ? "Groq Whisper" : "Browser en-IN"}
+            <span className="rounded-full border border-[rgba(61,36,21,0.14)] bg-[color:var(--cream)] px-2 py-0.5 text-[10px] font-bold text-[color:var(--rust)]">
+              {engineLabel}
             </span>
             {continuousMode && (
               <span className="rounded-full bg-[color:var(--teal)]/15 px-2 py-0.5 text-[10px] font-bold text-[#165e56]">
@@ -88,15 +105,36 @@ export function VoiceFlowBar({
               </span>
             )}
           </div>
-          {interimTranscript && state === "listening" && (
-            <p className="truncate text-[11px] italic text-[rgba(61,36,21,0.72)]">
-              “{interimTranscript}”
+          {state === "listening" && (
+            <p className="truncate text-[11px] italic text-[rgba(61,36,21,0.68)]">
+              {interimTranscript
+                ? `“${interimTranscript}”`
+                : isHinglish
+                  ? "Boliye Hindi ya English mein... (e.g. 'दूसरा वाला add करो')"
+                  : "Speak in English... (e.g. 'add number 2')"}
             </p>
           )}
         </div>
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
+        <button
+          type="button"
+          onClick={onToggleLang}
+          title={
+            isHinglish
+              ? "Switch voice language to English only"
+              : "Switch voice language to Hindi + English (Hinglish)"
+          }
+          className={`rounded-full border px-2.5 py-1 text-[10.5px] font-extrabold transition cursor-pointer ${
+            isHinglish
+              ? "border-[color:var(--orange)]/45 bg-[color:var(--orange)]/15 text-[color:var(--rust)] hover:bg-[color:var(--orange)]/25"
+              : "border-[rgba(61,36,21,0.22)] bg-[color:var(--cream)] text-[color:var(--brown)] hover:border-[color:var(--red)]"
+          }`}
+        >
+          {isHinglish ? "हिं + En" : "English"}
+        </button>
+
         {state === "speaking" && (
           <button
             type="button"
@@ -107,6 +145,7 @@ export function VoiceFlowBar({
             Interrupt / Stop
           </button>
         )}
+
         <button
           type="button"
           onClick={onEndVoice}

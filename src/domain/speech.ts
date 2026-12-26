@@ -61,6 +61,8 @@ export function formatForSpeech(markdown: string): string {
   return summary;
 }
 
+export type VoiceLanguageMode = "hinglish" | "en";
+
 export interface VoiceToolSummary {
   toolName: string;
   output: unknown;
@@ -108,7 +110,10 @@ function spaceOrderCode(code: string): string {
 export function buildVoiceReplySummary(
   assistantText: string,
   toolParts: VoiceToolSummary[],
+  langMode: VoiceLanguageMode = "hinglish",
 ): string {
+  const isHinglish = langMode === "hinglish";
+
   for (let i = toolParts.length - 1; i >= 0; i--) {
     const part = toolParts[i];
     if (!part) continue;
@@ -126,6 +131,10 @@ export function buildVoiceReplySummary(
       const pricing = (data.pricing ?? {}) as { grand_total?: number };
       const grandTotal = pricing.grand_total ?? data.grand_total;
       const eta = typeof data.eta_mins === "number" ? data.eta_mins : 30;
+      if (isHinglish) {
+        const totalClause = grandTotal !== undefined ? `, ${grandTotal} rupaye mein` : "";
+        return `Order confirm ho gaya! ${restName} se aapka order ${orderCode}${totalClause} place ho gaya hai, aur lagbhag ${eta} minute mein aa jayega.`;
+      }
       const totalClause = grandTotal !== undefined ? ` for Rs. ${grandTotal}` : "";
       return `Order confirmed! Your order ${orderCode} from ${restName}${totalClause} is placed, arriving in about ${eta} minutes.`;
     }
@@ -136,6 +145,12 @@ export function buildVoiceReplySummary(
       const pricing = (data.pricing ?? {}) as { grand_total?: number };
       const grandTotal = pricing.grand_total ?? 0;
       const eta = typeof data.eta_mins === "number" ? data.eta_mins : 30;
+      if (isHinglish) {
+        if (data.requires_high_value_ack === true) {
+          return `${restName} se aapka total ${grandTotal} rupaye hai, jo 2000 rupaye se zyada hai, aur delivery ${eta} minute mein hogi. High-value order confirm karne ke liye boliye 'Haan confirm karo' ya 'Confirm order'.`;
+        }
+        return `${restName} se aapka total hai ${grandTotal} rupaye, delivery ${eta} minute mein hogi. Order place karne ke liye boliye 'Haan confirm karo' ya 'Confirm order'.`;
+      }
       if (data.requires_high_value_ack === true) {
         return `Your total from ${restName} is Rs. ${grandTotal}, which is above Rs. 2000, arriving in ${eta} minutes. Say 'Confirm order' or 'Haan confirm karo' to confirm this high-value order.`;
       }
@@ -153,6 +168,11 @@ export function buildVoiceReplySummary(
         "the item";
       const pricing = (data.pricing ?? {}) as { grand_total?: number };
       const grandTotal = pricing.grand_total;
+      if (isHinglish) {
+        const totalClause =
+          grandTotal !== undefined ? ` Total hai ${grandTotal} rupaye.` : "";
+        return `${dishName} cart mein add ho gaya hai.${totalClause} Kuch aur chahiye, ya order preview karoon?`;
+      }
       const totalClause =
         grandTotal !== undefined ? ` Total is Rs. ${grandTotal}.` : "";
       return `Added ${dishName} to your cart.${totalClause} Want anything else, or should I preview the order?`;
@@ -178,6 +198,16 @@ export function buildVoiceReplySummary(
         const d1 = dishes[0]!;
         const d2 = dishes[1];
         const d3 = dishes[2];
+        if (isHinglish) {
+          const parts = [`Number 1 hai ${d1.name} ${d1.price} rupaye mein`];
+          if (d2) parts.push(`Number 2 hai ${d2.name} ${d2.price} rupaye mein`);
+          if (d3) parts.push(`aur Number 3 hai ${d3.name} ${d3.price} rupaye mein`);
+          const joined =
+            parts.length === 3
+              ? `${parts[0]}, ${parts[1]}, ${parts[2]}`
+              : parts.join(", ");
+          return `${dishes.length} badhiya options mile hain. ${joined}. Kaunsa wala cart mein add karoon?`;
+        }
         const parts = [`Number 1 is ${d1.name} for Rs. ${d1.price}`];
         if (d2) parts.push(`Number 2 is ${d2.name} for Rs. ${d2.price}`);
         if (d3) parts.push(`and Number 3 is ${d3.name} for Rs. ${d3.price}`);

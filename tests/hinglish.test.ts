@@ -46,4 +46,29 @@ describe("hinglish parser", () => {
     expect(isVoiceStopCommand("voice band karo")).toBe(true);
     expect(isVoiceStopCommand("add number 2")).toBe(false);
   });
+
+  it("understands Devanagari Hindi + English code-mixed voice commands", () => {
+    const search = parseHinglishIntent(
+      "बिना प्याज लहसुन कुछ तीखा 350 के अंदर दिखाओ, मूंगफली मत डालना",
+    );
+    expect(search.isHinglish).toBe(true);
+    expect(search.diet).toBe("jain");
+    expect(search.spicePreference).toBe("high");
+    expect(search.maxPrice).toBe(350);
+    expect(search.excludedAllergens).toContain("peanut");
+
+    expect(parseHinglishIntent("दूसरा वाला ऐड करो").selectedOrdinal).toBe(2);
+    expect(parseHinglishIntent("पहला वाला डाल दो").selectedOrdinal).toBe(1);
+
+    const checkout = parseHinglishIntent("ऑर्डर कर दो");
+    expect(checkout.isCheckoutIntent).toBe(true);
+    expect(checkout.isConfirmation).toBe(false);
+
+    const confirm = parseHinglishIntent("हाँ कन्फर्म करो");
+    expect(confirm.isConfirmation).toBe(true);
+
+    expect(isVoiceStopCommand("बंद करो")).toBe(true);
+    expect(isVoiceStopCommand("वॉइस बंद करो")).toBe(true);
+    expect(isVoiceStopCommand("रुको")).toBe(true);
+  });
 });

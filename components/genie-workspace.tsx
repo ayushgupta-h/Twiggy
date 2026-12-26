@@ -355,7 +355,11 @@ export function GenieWorkspace({
       };
 
       if (voiceEnabledRef.current) {
-        const spokenSummary = buildVoiceReplySummary(text, toolSummaries);
+        const spokenSummary = buildVoiceReplySummary(
+          text,
+          toolSummaries,
+          voiceFlow.voiceLang,
+        );
         if (spokenSummary) {
           voiceFlow.setFlowState("speaking");
           speakWithIndianWebSpeech(spokenSummary, () => {
@@ -971,6 +975,8 @@ export function GenieWorkspace({
               levels={voiceFlow.levels}
               interimTranscript={voiceFlow.interimTranscript}
               sttEngine={voiceFlow.sttEngine}
+              voiceLang={voiceFlow.voiceLang}
+              onToggleLang={voiceFlow.toggleVoiceLang}
               continuousMode={voiceFlow.continuousMode}
               muted={!voiceEnabled}
               onInterrupt={() => {

@@ -75,7 +75,7 @@ export async function POST(req: Request) {
     upstream.append("model", "whisper-large-v3-turbo");
     upstream.append(
       "prompt",
-      "Twiggy Genie food order in Hinglish: paneer biryani, veg dum biryani, bina pyaaz lehsun, chatpata, add to cart, pehla wala, dusra add karo, order kar do, checkout, haan confirm karo.",
+      "Twiggy Genie Hindi English Hinglish food order: पनीर बिरयानी, paneer biryani, बिना प्याज़ लहसुन, bina pyaaz lehsun, चटपटा, chatpata, पहला वाला, pehla wala, दूसरा ऐड करो, dusra add karo, ऑर्डर कर दो, order kar do, checkout, हाँ कन्फर्म करो, haan confirm karo, बंद करो.",
     );
     upstream.append("response_format", "json");
     upstream.append("temperature", "0");

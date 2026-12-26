@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, MicOff, Volume2, VolumeX } from "lucide-react";
-import { formatForSpeech } from "@/src/domain/speech";
+import { formatForSpeech, type VoiceLanguageMode } from "@/src/domain/speech";
 
 export type VoiceFlowState =
   | "idle"
@@ -48,11 +48,21 @@ export function stopActiveSpeech(audioRef: { current: HTMLAudioElement | null })
   }
 }
 
-function pickIndianVoice(): SpeechSynthesisVoice | null {
+function pickIndianVoice(text: string): SpeechSynthesisVoice | null {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
   const voices = window.speechSynthesis.getVoices();
   if (voices.length === 0) return null;
   const lower = (v: SpeechSynthesisVoice) => (v.lang || "").toLowerCase();
+  const hasDevanagari = /[\u0900-\u097F]/.test(text);
+  if (hasDevanagari) {
+    return (
+      voices.find((v) => lower(v) === "hi-in") ??
+      voices.find((v) => lower(v).startsWith("hi-in")) ??
+      voices.find((v) => lower(v) === "en-in") ??
+      voices.find((v) => /hindi|india/i.test(v.name)) ??
+      null
+    );
+  }
   return (
     voices.find((v) => lower(v) === "en-in") ??
     voices.find((v) => lower(v).startsWith("en-in")) ??
@@ -64,7 +74,8 @@ function pickIndianVoice(): SpeechSynthesisVoice | null {
 }
 
 /**
- * 100% free browser speech synthesis preferring en-IN -> hi-IN -> default voice.
+ * 100% free browser speech synthesis preferring hi-IN for Devanagari and
+ * en-IN for Romanized Hinglish / English (falling back to hi-IN -> default).
  */
 export function speakWithIndianWebSpeech(
   text: string,
@@ -82,12 +93,12 @@ export function speakWithIndianWebSpeech(
 
   window.speechSynthesis.cancel();
   const utter = new SpeechSynthesisUtterance(clean);
-  const voice = pickIndianVoice();
+  const voice = pickIndianVoice(clean);
   if (voice) {
     utter.voice = voice;
-    utter.lang = voice.lang || "en-IN";
+    utter.lang = voice.lang || (/[\u0900-\u097F]/.test(clean) ? "hi-IN" : "en-IN");
   } else {
-    utter.lang = "en-IN";
+    utter.lang = /[\u0900-\u097F]/.test(clean) ? "hi-IN" : "en-IN";
   }
   utter.rate = 1.03;
 
@@ -122,6 +133,8 @@ export interface VoiceFlowController {
   levels: number[];
   interimTranscript: string;
   sttEngine: "groq" | "browser";
+  voiceLang: VoiceLanguageMode;
+  toggleVoiceLang: () => void;
   setFlowState: (s: VoiceFlowState) => void;
   toggleContinuousMode: () => void;
   startListening: () => void;
@@ -141,8 +154,10 @@ export function useVoiceFlow({
   const [levels, setLevels] = useState<number[]>(DEFAULT_IDLE_BARS);
   const [interimTranscript, setInterimTranscript] = useState("");
   const [sttEngine, setSttEngine] = useState<"groq" | "browser">("browser");
+  const [voiceLang, setVoiceLang] = useState<VoiceLanguageMode>("hinglish");
 
   const continuousModeRef = useRef(false);
+  const voiceLangRef = useRef<VoiceLanguageMode>("hinglish");
   const groqConfiguredRef = useRef<boolean | null>(null);
   const preferBrowserRef = useRef(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -166,6 +181,9 @@ export function useVoiceFlow({
   useEffect(() => {
     continuousModeRef.current = continuousMode;
   }, [continuousMode]);
+  useEffect(() => {
+    voiceLangRef.current = voiceLang;
+  }, [voiceLang]);
 
   const cleanupResources = useCallback(() => {
     if (rafRef.current !== null) {
@@ -258,7 +276,7 @@ export function useVoiceFlow({
     startSyntheticWaveform(0.32);
 
     const rec = new Ctor();
-    rec.lang = "en-IN";
+    rec.lang = voiceLangRef.current === "hinglish" ? "hi-IN" : "en-IN";
     rec.interimResults = true;
     rec.continuous = false;
     rec.maxAlternatives = 1;
@@ -542,12 +560,22 @@ export function useVoiceFlow({
     startListening();
   }, [endVoiceMode, flowState, startListening]);
 
+  const toggleVoiceLang = useCallback(() => {
+    setVoiceLang((prev) => {
+      const next: VoiceLanguageMode = prev === "hinglish" ? "en" : "hinglish";
+      voiceLangRef.current = next;
+      return next;
+    });
+  }, []);
+
   return {
     continuousMode,
     flowState,
     levels,
     interimTranscript,
     sttEngine,
+    voiceLang,
+    toggleVoiceLang,
     setFlowState,
     toggleContinuousMode,
     startListening,

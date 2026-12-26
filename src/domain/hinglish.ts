@@ -130,11 +130,70 @@ const ORDINAL_PATTERNS: Array<{ ordinal: number; pattern: RegExp }> = [
   },
 ];
 
+const DEVANAGARI_RE = /[\u0900-\u097F]/;
+
+const DEVANAGARI_PHRASE_MAP: Array<[RegExp, string]> = [
+  [/बिना\s+प्या[जज़]\s*(?:और\s*)?लहसुन/g, " bina pyaaz lehsun "],
+  [/बिना\s+प्या[जज़]/g, " bina pyaaz "],
+  [/शुद्ध\s+शाकाहारी/g, " shudh shakahari "],
+  [/शाकाहारी/g, " shakahari "],
+  [/जैन/g, " jain "],
+  [/वेज/g, " veg "],
+  [/अंडा\s+चलेगा/g, " anda chalega "],
+  [/मूंगफली|मूँगफली/g, " moongfali "],
+  [/दही/g, " dahi "],
+  [/दूध/g, " doodh "],
+  [/मलाई/g, " malai "],
+  [/पनीर/g, " paneer "],
+  [/काजू/g, " kaju "],
+  [/बादाम/g, " badam "],
+  [/झींगा/g, " jhinga "],
+  [/अंडा|अंडे/g, " anda "],
+  [/मैदा/g, " maida "],
+  [/तिल/g, " til "],
+  [/मत\s+डालना|मत\s+डालो|नहीं\s+चाहिए/g, " mat daalna "],
+  [/कम\s+तीखा|फीका|हल्का/g, " kam teekha "],
+  [/तीखा|चटपटा|स्पाइसी|मसालेदार/g, " teekha "],
+  [/के\s+अंदर|रुपये\s+तक|रुपए\s+तक|तक/g, " ke andar "],
+  [/पहला\s+वाला|पहला|पहले/g, " pehla wala "],
+  [/दूसरा\s+वाला|दूसरा|दूसरे/g, " dusra wala "],
+  [/तीसरा\s+वाला|तीसरा/g, " teesra wala "],
+  [/चौथा\s+वाला|चौथा/g, " chautha wala "],
+  [/पा[ंँ]चवा\s+वाला|पा[ंँ]चवा/g, " paanchwa wala "],
+  [/नंबर/g, " number "],
+  [/ऐड\s+करो|डाल\s+दो|कार्ट\s+में/g, " add karo "],
+  [/ऑर्डर\s+कर\s+दो|ऑर्डर\s+करो|चेकआउट/g, " order kar do "],
+  [/हा[ँं]\s+कन्फर्म\s+करो|कन्फर्म\s+करो|कन्फर्म\s+ऑर्डर|पक्का/g, " haan confirm karo "],
+  [/वॉइस\s+बंद\s+करो/g, " voice band karo "],
+  [/बंद\s+कर\s+दो|बंद\s+करो/g, " band karo "],
+  [/स्टॉप/g, " stop "],
+  [/रुको/g, " ruko "],
+  [/चुप/g, " chup "],
+  [/हटा\s+दो|निकाल\s+दो/g, " hata do "],
+  [/बदल\s+दो/g, " badal do "],
+  [/कर\s+दो/g, " kar do "],
+  [/एक/g, " ek "],
+  [/दो/g, " do "],
+  [/तीन/g, " teen "],
+  [/चार/g, " char "],
+  [/पा[ंँ]च/g, " paanch "],
+];
+
+function normalizeDevanagariToHinglish(rawText: string): string {
+  if (!DEVANAGARI_RE.test(rawText)) return rawText;
+  let out = rawText;
+  for (const [pattern, replacement] of DEVANAGARI_PHRASE_MAP) {
+    out = out.replace(pattern, replacement);
+  }
+  return out;
+}
+
 export function isVoiceStopCommand(rawText: string): boolean {
-  const cleaned = rawText
+  const normalized = normalizeDevanagariToHinglish(rawText);
+  const cleaned = normalized
     .trim()
     .toLowerCase()
-    .replace(/[.!?,]+/g, " ")
+    .replace(/[.!?,।]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   if (!cleaned) return false;
@@ -149,8 +208,12 @@ export function isVoiceStopCommand(rawText: string): boolean {
  * and safety guardrail strictly canonical.
  */
 export function parseHinglishIntent(rawText: string): HinglishParseResult {
-  const text = rawText.trim().toLowerCase().replace(/\s+/g, " ");
-  const isHinglish = HINGLISH_MARKERS.some((marker) => hasWord(text, marker));
+  const hasDevanagari = DEVANAGARI_RE.test(rawText);
+  const text = normalizeDevanagariToHinglish(rawText)
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+  const isHinglish = hasDevanagari || HINGLISH_MARKERS.some((marker) => hasWord(text, marker));
 
   let diet: UserDiet | undefined;
   const hints: string[] = [];
