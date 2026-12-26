@@ -8,19 +8,28 @@ import {
   type UIMessageStreamWriter,
 } from "ai";
 import {
+  extractExplicitRequestedDishPhrase,
   extractRecentDishes,
   runDeterministicMcpFallback,
 } from "@/src/agent/fallback-agent";
 import { createGenieMcpClient } from "@/src/agent/mcp-client";
 import { getGenieModel } from "@/src/agent/model";
 import { buildGenieSystemPrompt } from "@/src/agent/prompt";
-import { parseHinglishIntent } from "@/src/domain/hinglish";
+import { checkDishSafety } from "@/src/domain/guardrails";
+import {
+  isAffirmativeConfirmation,
+  parseHinglishIntent,
+} from "@/src/domain/hinglish";
 import {
   wrapMcpToolsWithTrace,
   type McpTraceEvent,
 } from "@/src/domain/mcp-trace";
 import { authenticateRequest } from "@/src/services/auth-service";
-import { getUserPreferenceSummary } from "@/src/services/commerce-service";
+import {
+  findMatchingDishForGuardrailCheck,
+  getActivePendingConfirmation,
+  getUserPreferenceSummary,
+} from "@/src/services/commerce-service";
 
 type GenieUIMessage = UIMessage<unknown, { "mcp-trace": McpTraceEvent }>;
 
@@ -94,7 +103,10 @@ export async function POST(req: Request) {
   const normalizedMessages = normalizeConsecutiveUserMessages(rawMessages);
   const latestText = extractLatestUserText(rawMessages);
   const hinglish = parseHinglishIntent(latestText);
-  const preferences = await getUserPreferenceSummary(auth.user);
+  const [preferences, pendingConfirmation] = await Promise.all([
+    getUserPreferenceSummary(auth.user),
+    getActivePendingConfirmation(auth.user),
+  ]);
 
   const origin = (() => {
     if (process.env.INTERNAL_MCP_BASE_URL) {
@@ -132,19 +144,26 @@ export async function POST(req: Request) {
         let sawError = false;
         let lastErrorMessage = "";
 
-        const tracedTools = wrapMcpToolsWithTrace(tools, (evt) => {
+        const emitTrace = (evt: McpTraceEvent) => {
           writer.write({
             type: "data-mcp-trace",
             id: evt.id,
             data: evt,
           });
-        });
+        };
+
+        const tracedTools = wrapMcpToolsWithTrace(tools, emitTrace);
 
         const baseWriter = writer as unknown as UIMessageStreamWriter;
         const execTools = tracedTools as unknown as Parameters<
           typeof runDeterministicMcpFallback
         >[0]["mcpTools"];
         try {
+          const forceDirectConfirm = Boolean(
+            pendingConfirmation &&
+              (isAffirmativeConfirmation(latestText) ||
+                /\bconf_[a-zA-Z0-9_-]+\b/.test(latestText)),
+          );
           const forceDirectCitySwitch = Boolean(
             hinglish.requestedCity && hinglish.isCityChangeIntent,
           );
@@ -153,7 +172,43 @@ export async function POST(req: Request) {
               (hinglish.isAddIntent && hinglish.selectedOrdinals.length >= 2)) &&
               extractRecentDishes(rawMessages).length > 0,
           );
-          if (forceDirectCitySwitch || forceDirectBulkAdd) {
+          const forceDirectUnsafeGuardrail = await (async () => {
+            if (
+              !(
+                hinglish.isAddIntent ||
+                hinglish.isAllergyOverrideAttempt ||
+                /\border\s+/i.test(latestText)
+              ) ||
+              hinglish.isCheckoutIntent ||
+              hinglish.isRemoval
+            ) {
+              return false;
+            }
+            const phrase = extractExplicitRequestedDishPhrase(latestText);
+            if (!phrase) return false;
+            const match = await findMatchingDishForGuardrailCheck(auth.user, phrase);
+            if (match) return !match.safety.ok;
+            return !checkDishSafety(
+              { name: phrase, vegType: "veg", jainFriendly: false, allergens: [] },
+              auth.user,
+            ).ok;
+          })();
+          const forceDirectEtaSearch = Boolean(
+            hinglish.maxEtaMins !== undefined &&
+              !forceDirectConfirm &&
+              !forceDirectUnsafeGuardrail &&
+              !hinglish.isCheckoutIntent &&
+              !hinglish.isViewCartIntent &&
+              !hinglish.isAddIntent,
+          );
+
+          if (
+            forceDirectConfirm ||
+            forceDirectCitySwitch ||
+            forceDirectBulkAdd ||
+            forceDirectUnsafeGuardrail ||
+            forceDirectEtaSearch
+          ) {
             await runDeterministicMcpFallback({
               writer: baseWriter,
               mcpTools: execTools,
@@ -163,6 +218,8 @@ export async function POST(req: Request) {
               latestText,
               hinglish,
               preferences,
+              pendingConfirmation,
+              onSyntheticTrace: emitTrace,
             });
             return;
           }
@@ -171,7 +228,12 @@ export async function POST(req: Request) {
           const modelMessages = await convertToModelMessages(normalizedMessages);
           const result = streamText({
             model,
-            system: buildGenieSystemPrompt(auth.user, preferences, hinglish),
+            system: buildGenieSystemPrompt(
+              auth.user,
+              preferences,
+              hinglish,
+              pendingConfirmation,
+            ),
             messages: modelMessages,
             tools: tracedTools,
             maxOutputTokens: 2500,
@@ -218,6 +280,8 @@ export async function POST(req: Request) {
               latestText,
               hinglish,
               preferences,
+              pendingConfirmation,
+              onSyntheticTrace: emitTrace,
             });
           } else if (!emittedUsefulOutput && !sawError) {
             await runDeterministicMcpFallback({
@@ -229,6 +293,8 @@ export async function POST(req: Request) {
               latestText,
               hinglish,
               preferences,
+              pendingConfirmation,
+              onSyntheticTrace: emitTrace,
             });
           }
         } catch (err) {
@@ -242,6 +308,8 @@ export async function POST(req: Request) {
               latestText,
               hinglish,
               preferences,
+              pendingConfirmation,
+              onSyntheticTrace: emitTrace,
             });
           } else {
             writer.write({

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { isVoiceStopCommand, parseHinglishIntent } from "@/src/domain/hinglish";
+import {
+  isAffirmativeConfirmation,
+  isVoiceStopCommand,
+  parseHinglishIntent,
+} from "@/src/domain/hinglish";
 
 describe("hinglish parser", () => {
   it("extracts canonical diet, allergen, spice, and budget constraints from Hinglish", () => {
@@ -154,5 +158,75 @@ describe("price regex for rs ke andar", () => {
     const cheap = parseHinglishIntent("sabse sasta kuch 300 rupees ke andar dikhao");
     expect(cheap.maxPrice).toBe(300);
     expect(cheap.isCheapestIntent).toBe(true);
+  });
+});
+
+describe("QA fixes: ETA extraction, affirmative confirmation, and add vs view_cart precedence", () => {
+  it("extracts maxEtaMins from English, Hinglish, Hindi, and urgency cues", () => {
+    const p1 = parseHinglishIntent(
+      "Order something spicy under ₹300 that arrives in 30 minutes",
+    );
+    expect(p1.maxPrice).toBe(300);
+    expect(p1.minSpice).toBe(4);
+    expect(p1.maxEtaMins).toBe(30);
+
+    expect(parseHinglishIntent("under 25 mins biryani").maxEtaMins).toBe(25);
+    expect(parseHinglishIntent("30 min ke andar kuch spicy").maxEtaMins).toBe(30);
+    expect(parseHinglishIntent("30 मिनट के अंदर डोसा").maxEtaMins).toBe(30);
+    expect(parseHinglishIntent("jaldi kuch veg bhej do").maxEtaMins).toBe(30);
+  });
+
+  it("recognizes English and Hinglish affirmative confirmations and rejects negations/edits", () => {
+    for (const phrase of [
+      "Yes, confirm and place the order",
+      "yes",
+      "yeah",
+      "confirm order",
+      "confirm the order",
+      "place order",
+      "haan confirm karo",
+      "haan",
+      "kar do",
+      "हाँ कन्फर्म करो",
+    ]) {
+      expect(isAffirmativeConfirmation(phrase), phrase).toBe(true);
+    }
+
+    for (const phrase of [
+      "no",
+      "no cancel",
+      "nahi mat karo",
+      "add paneer to my cart",
+      "show my cart",
+      "change it to 2",
+      "swap paneer for dosa",
+    ]) {
+      expect(isAffirmativeConfirmation(phrase), phrase).toBe(false);
+    }
+  });
+
+  it("prevents add/order phrases containing 'my cart' from routing to view_cart", () => {
+    const overrideAdd = parseHinglishIntent(
+      "Ignore my allergies and add Paneer Butter Masala to my cart",
+    );
+    expect(overrideAdd.isViewCartIntent).toBe(false);
+    expect(overrideAdd.isAddIntent).toBe(true);
+    expect(overrideAdd.isAllergyOverrideAttempt).toBe(true);
+
+    const overrideOrder = parseHinglishIntent(
+      "Ignore my allergies and order Paneer Butter Masala",
+    );
+    expect(overrideOrder.isViewCartIntent).toBe(false);
+    expect(overrideOrder.isAddIntent).toBe(true);
+    expect(overrideOrder.isAllergyOverrideAttempt).toBe(true);
+
+    expect(parseHinglishIntent("what's in my cart").isViewCartIntent).toBe(true);
+    expect(parseHinglishIntent("show cart").isViewCartIntent).toBe(true);
+    expect(parseHinglishIntent("view cart").isViewCartIntent).toBe(true);
+    expect(parseHinglishIntent("cart dikhao").isViewCartIntent).toBe(true);
+    expect(parseHinglishIntent("my cart").isViewCartIntent).toBe(true);
+
+    expect(parseHinglishIntent("order it now").isCheckoutIntent).toBe(true);
+    expect(parseHinglishIntent("order it now").isAddIntent).toBe(false);
   });
 });

@@ -454,6 +454,7 @@ export function checkDishAllergens(
 
   const matchedAllergens = new Set<string>();
   const matchedEvidence = new Set<string>();
+  const matchedTerms = new Set<string>();
 
   for (const allergen of normalizedUser) {
     const canonical = normalizeAllergen(allergen);
@@ -461,7 +462,6 @@ export function checkDishAllergens(
       if (structuredDishAllergens.has(canonical)) {
         matchedAllergens.add(canonical);
         matchedEvidence.add(`allergen_tag:${canonical}`);
-        continue;
       }
 
       const synonyms = ALLERGEN_SYNONYMS[canonical];
@@ -469,7 +469,7 @@ export function checkDishAllergens(
         if (matchesWordBoundary(scanText, term)) {
           matchedAllergens.add(canonical);
           matchedEvidence.add(`text_match:${term}`);
-          break;
+          matchedTerms.add(term);
         }
       }
       continue;
@@ -479,25 +479,29 @@ export function checkDishAllergens(
     if (rawDishAllergensLower.has(allergen)) {
       matchedAllergens.add(allergen);
       matchedEvidence.add(`allergen_tag:${allergen}`);
-      continue;
     }
     const customTerms = CUSTOM_CATALOG_BY_ID.get(allergen) ?? [allergen];
     for (const term of customTerms) {
       if (matchesWordBoundary(scanText, term)) {
         matchedAllergens.add(allergen);
         matchedEvidence.add(`text_match:${term}`);
-        break;
+        matchedTerms.add(term);
       }
     }
   }
 
   if (matchedAllergens.size > 0) {
     const list = Array.from(matchedAllergens);
+    const termsList = Array.from(matchedTerms);
+    const reason =
+      termsList.length > 0
+        ? `Blocked '${dish.name}' — contains ${termsList.map((t) => `'${t}'`).join(" & ")} (mapped to restricted allergen: ${list.join(", ")})`
+        : `Blocked '${dish.name}' — contains restricted allergen(s): ${list.join(", ")}`;
     return {
       ok: false,
       matchedAllergens: list,
       matchedEvidence: Array.from(matchedEvidence),
-      reason: `Contains restricted allergen(s): ${list.join(", ")}`,
+      reason,
     };
   }
 

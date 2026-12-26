@@ -77,6 +77,17 @@ describe("guardrails", () => {
     expect(hiddenDairy.ok).toBe(false);
     expect(hiddenDairy.matchedAllergens).toContain("dairy");
 
+    // Structured allergen tag AND text synonym tokens are both collected in reason
+    const paneerButterMasala = checkDishAllergens(
+      { name: "Paneer Butter Masala", allergens: ["dairy"] },
+      ["dairy"],
+    );
+    expect(paneerButterMasala.ok).toBe(false);
+    expect(paneerButterMasala.matchedAllergens).toContain("dairy");
+    expect(paneerButterMasala.reason).toContain("paneer");
+    expect(paneerButterMasala.reason).toContain("butter");
+    expect(paneerButterMasala.reason).toContain("dairy");
+
     const hiddenPeanut = checkDishAllergens(
       { name: "Moongfali Chaat", allergens: [] },
       ["peanuts"],

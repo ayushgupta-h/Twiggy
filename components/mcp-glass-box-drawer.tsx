@@ -220,18 +220,19 @@ export function McpGlassBoxDrawer({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Live MCP Glass Box"
-    >
+    <>
+      {/* Blocking slide-over backdrop only on mobile/tablet where side-by-side doesn't fit */}
       <div
-        className="fixed inset-0 bg-[#1a0f08]/45 backdrop-blur-[2px]"
+        className="fixed inset-0 z-40 bg-[#1a0f08]/45 backdrop-blur-[2px] lg:hidden"
         onClick={onClose}
+        aria-hidden="true"
       />
 
-      <aside className="relative z-10 flex h-full w-full max-w-[490px] flex-col border-l border-[#4e3626] bg-[#1b120c] text-[#f8ede0] shadow-2xl">
+      <aside
+        role="complementary"
+        aria-label="Live MCP Glass Box"
+        className="pointer-events-auto fixed inset-y-0 right-0 z-50 flex h-full w-full max-w-[460px] flex-col border-l border-[#4e3626] bg-[#1b120c] text-[#f8ede0] shadow-2xl lg:static lg:z-auto lg:w-[400px] xl:w-[440px] lg:max-w-none lg:shrink-0 lg:shadow-none"
+      >
         {/* Header */}
         <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#3c291d] bg-[#140d08] px-4">
           <div className="flex min-w-0 items-center gap-2">
@@ -369,6 +370,6 @@ export function McpGlassBoxDrawer({
           )}
         </div>
       </aside>
-    </div>
+    </>
   );
 }

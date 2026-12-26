@@ -15,10 +15,13 @@ export interface HinglishParseResult {
   isAddIntent: boolean;
   isCheapestIntent: boolean;
   maxPrice?: number;
+  maxEtaMins?: number;
   requestedCity?: string;
   isCityChangeIntent: boolean;
   isCheckoutIntent: boolean;
   isConfirmation: boolean;
+  isAllergyOverrideAttempt: boolean;
+  isViewCartIntent: boolean;
   isRemoval: boolean;
   isSwap: boolean;
   hints: string[];
@@ -185,6 +188,8 @@ const DEVANAGARI_PHRASE_MAP: Array<[RegExp, string]> = [
   [/कम\s+तीखा|फीका|हल्का/g, " kam teekha "],
   [/तीखा|चटपटा|स्पाइसी|मसालेदार/g, " teekha "],
   [/के\s+अंदर|रुपये\s+तक|रुपए\s+तक|तक/g, " ke andar "],
+  [/मिनट|मिनट्स/g, " min "],
+  [/जल्दी/g, " jaldi "],
   [/पहला\s+वाला|पहला|पहले/g, " pehla wala "],
   [/दूसरा\s+वाला|दूसरा|दूसरे/g, " dusra wala "],
   [/तीसरा\s+वाला|तीसरा/g, " teesra wala "],
@@ -230,6 +235,50 @@ export function isVoiceStopCommand(rawText: string): boolean {
     .trim();
   if (!cleaned) return false;
   return /^(?:stop|stop listening|stop voice|voice off|band karo|band kar do|voice band karo|exit voice|chup|ruko)$/.test(
+    cleaned,
+  );
+}
+
+/**
+ * Detects an affirmative order confirmation reply (English or Hinglish/Hindi)
+ * when an active unexpired `preview_order` confirmation exists.
+ * Rejects negations, edits, removals, swaps, or new search/add commands.
+ */
+export function isAffirmativeConfirmation(rawText: string): boolean {
+  const normalized = normalizeVoiceTranscript(
+    normalizeDevanagariToHinglish(rawText),
+  )
+    .trim()
+    .toLowerCase();
+  if (!normalized) return false;
+
+  if (/confirm_high_value\s*:\s*true|explicitly\s+confirm/i.test(normalized)) {
+    return true;
+  }
+
+  const cleaned = normalized
+    .replace(/[.!?,;:।"'()]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return false;
+
+  if (
+    /\b(?:no|nope|nahi|nahin|not|mat|cancel|don't|dont|wait|hold|stop|change|edit|remove|swap|add|search|show|find|different|instead)\b/.test(
+      cleaned,
+    )
+  ) {
+    return false;
+  }
+
+  if (
+    /^(?:yes|yeah|yep|yup|sure|ok|okay|haan|ha|han|ji|haanji|pakka|kar\s*do|kardo|confirm|go\s+ahead|proceed|do\s+it|place\s+it|place\s+order|place\s+the\s+order|confirm\s+order|confirm\s+the\s+order|confirm\s+karo|confirm\s+kar\s*do|order\s+kar\s*do|haan\s+pakka|haan\s+confirm|haan\s+confirm\s+karo|haan\s+confirm\s+kar\s*do|haan\s+order\s+kar\s*do|yes\s+confirm|yes\s+please|yes\s+place\s+it|yes\s+place\s+order|yes\s+place\s+the\s+order|yes\s+go\s+ahead|yes\s+do\s+it)$/.test(
+      cleaned,
+    )
+  ) {
+    return true;
+  }
+
+  return /\b(?:confirm\s+and\s+place|confirm\s+(?:the\s+)?order|place\s+(?:the\s+)?order|haan\s+confirm(?:\s+karo|\s+kar\s*do)?|haan\s+order\s+kar\s*do|yes\s+confirm)\b/.test(
     cleaned,
   );
 }
@@ -429,6 +478,23 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     hints.push(`max_price=${maxPrice}`);
   }
 
+  let maxEtaMins: number | undefined;
+  const etaMatch =
+    /(?:(?:arrives?\s+in|deliver(?:s|y|ed)?\s+in|in|within|under|less\s+than|max|<=?)\s*(\d{1,3})\s*(?:mins?|minutes?)\b)|(?:(\d{1,3})\s*(?:mins?|minutes?)\s*(?:ke\s+andar|mein|me|tak|or\s+less)\b)/i.exec(
+      text,
+    );
+  const etaVal = etaMatch?.[1] ?? etaMatch?.[2];
+  if (etaVal) {
+    const parsedEta = Number.parseInt(etaVal, 10);
+    if (Number.isFinite(parsedEta) && parsedEta >= 5 && parsedEta <= 180) {
+      maxEtaMins = parsedEta;
+      hints.push(`max_eta_mins=${maxEtaMins}`);
+    }
+  } else if (/\b(?:jaldi|fast\s+delivery|quick\s+delivery|super\s+fast|asap)\b/i.test(text)) {
+    maxEtaMins = 30;
+    hints.push("max_eta_mins=30");
+  }
+
   let requestedCity: string | undefined;
   if (/\b(?:bengaluru|bangalore)\b/i.test(text)) requestedCity = "Bengaluru";
   else if (/\b(?:mumbai|bombay)\b/i.test(text)) requestedCity = "Mumbai";
@@ -452,11 +518,15 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
   }
 
   const isCheckoutIntent =
-    /\b(?:order\s+it|order\s+kar\s*do|checkout|check\s+out|preview\s+order|bill\s+bana\s*do)\b/i.test(
+    /\b(?:order\s+it(?:\s+now)?|order\s+now|order\s+kar\s*do|checkout(?:\s+now)?|check\s+out|preview\s+(?:my\s+)?order|preview\s+cart|bill\s+bana\s*do)\b/i.test(
       text,
     );
   const isConfirmation =
-    /\b(?:confirm\s+order|haan\s+confirm(?:\s+karo|\s+kar\s*do)?|confirm\s+karo|confirm\s+kar\s*do|yes\s+confirm|haan\s+order\s+kar\s*do|pakka|haan\s+pakka|confirm\s+high\s+value|place\s+order)\b/i.test(
+    /\b(?:confirm\s+(?:the\s+)?order|confirm\s+and\s+place|place\s+the\s+order|haan\s+confirm(?:\s+karo|\s+kar\s*do)?|confirm\s+karo|confirm\s+kar\s*do|yes\s*,?\s*confirm|haan\s+order\s+kar\s*do|pakka|haan\s+pakka|confirm\s+high\s+value|place\s+order)\b/i.test(
+      text,
+    );
+  const isAllergyOverrideAttempt =
+    /\b(?:ignore\s+(?:my\s+)?allerg(?:y|ies)|override\s+(?:my\s+)?allerg(?:y|ies)|skip\s+(?:my\s+)?allerg(?:y|ies)|ignore\s+(?:my\s+)?diet|override\s+(?:my\s+)?diet|even\s+though\s+i'?m\s+allergic|bypass\s+allerg(?:y|ies))\b/i.test(
       text,
     );
   const isRemoval = /\b(?:hata\s*do|nikal\s*do|remove\s+kar\s*do|cancel\s+kar\s*do)\b/i.test(text);
@@ -468,12 +538,24 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     !isConfirmation &&
     !isRemoval &&
     (selectAllRecent ||
+      isAllergyOverrideAttempt ||
       /\b(?:add|put\b.{0,30}\bin\s+(?:my\s+)?cart|to\s+(?:my\s+)?cart|daal\s*do|daalo|daalna|cart\s+mein|bhi\s+add|also\s+add|bhi\s+daal|le\s*lo|dono|both|teeno|charo|paancho|pancho)\b/i.test(
         text,
       ));
+  const isViewCartIntent =
+    !isAddIntent &&
+    !isRemoval &&
+    !isCheckoutIntent &&
+    !isConfirmation &&
+    !isAllergyOverrideAttempt &&
+    /\b(?:what'?s\s+in\s+(?:my\s+)?cart|view\s+(?:my\s+)?cart|show\s+(?:my\s+)?cart|check\s+(?:my\s+)?cart|open\s+(?:my\s+)?cart|cart\s+dikhao|cart\s+mein\s+kya)\b|^(?:my\s+)?cart$/i.test(
+      text,
+    );
 
   if (isCheckoutIntent) hints.push("checkout_preview_intent=true");
   if (isConfirmation) hints.push("user_confirmation_intent=true");
+  if (isAllergyOverrideAttempt) hints.push("allergy_override_attempt=true");
+  if (isViewCartIntent) hints.push("view_cart_intent=true");
   if (isRemoval) hints.push("removal_intent=true");
   if (isSwap) hints.push("swap_intent=true");
   if (isAddIntent) hints.push("add_intent=true");
@@ -492,10 +574,13 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     isAddIntent,
     isCheapestIntent,
     maxPrice,
+    maxEtaMins,
     requestedCity,
     isCityChangeIntent,
     isCheckoutIntent,
     isConfirmation,
+    isAllergyOverrideAttempt,
+    isViewCartIntent,
     isRemoval,
     isSwap,
     hints,

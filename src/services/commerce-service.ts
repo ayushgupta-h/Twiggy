@@ -1,5 +1,5 @@
 import { randomBytes, randomInt } from "node:crypto";
-import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { getDb } from "@/src/db";
 import {
   cartItems,
@@ -27,6 +27,7 @@ import {
   normalizeUserAllergens,
   requiresHighValueConfirmation,
   resolveEffectiveDiet,
+  type DishSafetyResult,
   type UserDiet,
 } from "@/src/domain/guardrails";
 import {
@@ -52,6 +53,7 @@ import {
   buildDiverseRecommendedDishes,
   deduplicateAndRankRestaurantDishes,
   isDessertQuery,
+  normalizeDishBaseName,
   type SearchSortMode,
 } from "@/src/domain/search-ranking";
 import {
@@ -320,6 +322,19 @@ export async function searchRestaurants(
     restaurants: RestaurantSearchResultItem[];
     recommended_dishes: RecommendedDishItem[];
     total_matches: number;
+    max_eta_mins_requested?: number;
+    fastest_available_dishes?: Array<{
+      dish_id: string;
+      restaurant_id: string;
+      restaurant_name: string;
+      name: string;
+      price: number;
+      spice_level: number;
+      rating: number;
+      eta_mins: number;
+      veg_type: string;
+      jain_friendly: boolean;
+    }>;
     closed_matches_surfaced: Array<{
       restaurant_id: string;
       name: string;
@@ -445,6 +460,18 @@ export async function searchRestaurants(
 
   let injectionCount = 0;
   const results: RestaurantSearchResultItem[] = [];
+  const fastestCandidates: Array<{
+    dish_id: string;
+    restaurant_id: string;
+    restaurant_name: string;
+    name: string;
+    price: number;
+    spice_level: number;
+    rating: number;
+    eta_mins: number;
+    veg_type: string;
+    jain_friendly: boolean;
+  }> = [];
 
   for (const r of candidateRestaurants) {
     const restMatchesQuery =
@@ -481,14 +508,31 @@ export async function searchRestaurants(
       continue;
     }
 
-    const dishesWithEta = safeDishes
-      .map((d) => ({
-        dish: d,
-        eta: calculateDeliveryEtaMins(d.prepMinutes, etaOrigin, r),
-      }))
-      .filter((x) =>
-        params.max_eta_mins !== undefined ? x.eta.eta_mins <= params.max_eta_mins : true,
-      );
+    const allSafeDishesWithEta = safeDishes.map((d) => ({
+      dish: d,
+      eta: calculateDeliveryEtaMins(d.prepMinutes, etaOrigin, r),
+    }));
+
+    if (params.max_eta_mins !== undefined && allSafeDishesWithEta.length > 0) {
+      for (const { dish, eta } of allSafeDishesWithEta) {
+        fastestCandidates.push({
+          dish_id: dish.id,
+          restaurant_id: r.id,
+          restaurant_name: r.name,
+          name: dish.name,
+          price: dish.price,
+          spice_level: dish.spiceLevel,
+          rating: dish.rating,
+          eta_mins: eta.eta_mins,
+          veg_type: dish.vegType,
+          jain_friendly: dish.jainFriendly,
+        });
+      }
+    }
+
+    const dishesWithEta = allSafeDishesWithEta.filter((x) =>
+      params.max_eta_mins !== undefined ? x.eta.eta_mins <= params.max_eta_mins : true,
+    );
 
     const restBaseEta = calculateDeliveryEtaMins(15, etaOrigin, r);
     const bestEta =
@@ -597,6 +641,47 @@ export async function searchRestaurants(
     dessertRequested,
   });
 
+  let fastestAvailableDishes:
+    | Array<{
+        dish_id: string;
+        restaurant_id: string;
+        restaurant_name: string;
+        name: string;
+        price: number;
+        spice_level: number;
+        rating: number;
+        eta_mins: number;
+        veg_type: string;
+        jain_friendly: boolean;
+      }>
+    | undefined;
+
+  if (
+    params.max_eta_mins !== undefined &&
+    orderableResults.length === 0 &&
+    fastestCandidates.length > 0
+  ) {
+    fastestCandidates.sort((a, b) => {
+      if (a.eta_mins !== b.eta_mins) return a.eta_mins - b.eta_mins;
+      if (b.rating !== a.rating) return b.rating - a.rating;
+      return a.price - b.price;
+    });
+    const seenBase = new Set<string>();
+    const topFastest: typeof fastestCandidates = [];
+    for (const c of fastestCandidates) {
+      const baseKey = normalizeDishBaseName(c.name) || c.name.toLowerCase();
+      if (seenBase.has(baseKey)) continue;
+      seenBase.add(baseKey);
+      topFastest.push(c);
+      if (topFastest.length >= 3) break;
+    }
+    fastestAvailableDishes = topFastest;
+    const minEta = topFastest[0]?.eta_mins ?? params.max_eta_mins;
+    warnings.push(
+      `No open kitchens in ${targetCity} can deliver matching dishes within ${params.max_eta_mins} mins. Fastest safe options start at ${minEta} mins.`,
+    );
+  }
+
   return {
     ok: true,
     data: {
@@ -605,10 +690,142 @@ export async function searchRestaurants(
       restaurants: slicedRestaurants,
       recommended_dishes: recommendedDishes,
       total_matches: orderableResults.length,
+      ...(params.max_eta_mins !== undefined
+        ? { max_eta_mins_requested: params.max_eta_mins }
+        : {}),
+      ...(fastestAvailableDishes ? { fastest_available_dishes: fastestAvailableDishes } : {}),
       closed_matches_surfaced: closedMatches,
     },
     warnings: warnings.length > 0 ? warnings : undefined,
     applied_guardrails: buildAppliedGuardrails(user, effectiveDiet),
+  };
+}
+
+export interface ActivePendingConfirmation {
+  confirmation_id: string;
+  expires_at: string;
+  requires_high_value_ack: boolean;
+  grand_total: number;
+  restaurant_name: string;
+}
+
+export async function getActivePendingConfirmation(
+  user: SafeUser,
+): Promise<ActivePendingConfirmation | null> {
+  const db = getDb();
+  const [row] = await db
+    .select({
+      id: orderConfirmations.id,
+      cartHash: orderConfirmations.cartHash,
+      grandTotal: orderConfirmations.grandTotal,
+      requiresHighValueAck: orderConfirmations.requiresHighValueAck,
+      expiresAt: orderConfirmations.expiresAt,
+      restaurantName: restaurants.name,
+    })
+    .from(orderConfirmations)
+    .innerJoin(restaurants, eq(orderConfirmations.restaurantId, restaurants.id))
+    .where(
+      and(
+        eq(orderConfirmations.userId, user.id),
+        isNull(orderConfirmations.consumedAt),
+        gt(orderConfirmations.expiresAt, new Date()),
+      ),
+    )
+    .orderBy(desc(orderConfirmations.createdAt))
+    .limit(1);
+
+  if (!row) return null;
+
+  const cartView = await buildCartViewForUser(user);
+  if (!cartView.restaurant || cartView.items.length === 0) {
+    return null;
+  }
+
+  const liveHash = computeCartHash(
+    cartView.restaurant.restaurant_id,
+    cartView.items,
+    cartView.pricing.grand_total,
+  );
+  if (liveHash !== row.cartHash) {
+    return null;
+  }
+
+  return {
+    confirmation_id: row.id,
+    expires_at: row.expiresAt.toISOString(),
+    requires_high_value_ack: row.requiresHighValueAck,
+    grand_total: row.grandTotal,
+    restaurant_name: row.restaurantName,
+  };
+}
+
+export interface GuardrailDishMatch {
+  dish_id: string;
+  name: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  is_open: boolean;
+  safety: DishSafetyResult;
+}
+
+export async function findMatchingDishForGuardrailCheck(
+  user: SafeUser,
+  dishQuery: string,
+): Promise<GuardrailDishMatch | null> {
+  const cleaned = dishQuery.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!cleaned || cleaned.length < 2) return null;
+
+  const db = getDb();
+  const tokens = cleaned
+    .split(" ")
+    .map((t) => t.replace(/[^a-z0-9]/g, ""))
+    .filter((t) => t.length >= 3);
+
+  const likeConditions = [ilike(dishes.name, `%${cleaned}%`)];
+  if (tokens.length >= 2) {
+    likeConditions.push(and(...tokens.map((t) => ilike(dishes.name, `%${t}%`)))!);
+  }
+
+  const candidates = await db
+    .select({
+      dish: dishes,
+      restaurant: restaurants,
+    })
+    .from(dishes)
+    .innerJoin(restaurants, eq(dishes.restaurantId, restaurants.id))
+    .where(and(eq(dishes.isAvailable, true), or(...likeConditions)))
+    .limit(60);
+
+  if (candidates.length === 0) return null;
+
+  const userCityLower = user.city.toLowerCase();
+  const scored = candidates.map((row) => {
+    const nameLower = row.dish.name.toLowerCase();
+    const baseName = normalizeDishBaseName(row.dish.name);
+    const sameCity = row.restaurant.city.toLowerCase() === userCityLower ? 1 : 0;
+    const isOpen = row.restaurant.isOpen ? 1 : 0;
+    const exactMatch = nameLower === cleaned || baseName === cleaned ? 2 : nameLower.includes(cleaned) ? 1 : 0;
+    const safety = checkDishSafety(row.dish, user);
+    return {
+      row,
+      safety,
+      score:
+        sameCity * 100 +
+        isOpen * 50 +
+        exactMatch * 20 -
+        Math.abs(baseName.length - cleaned.length) * 0.2,
+    };
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+  const best = scored[0]!;
+  return {
+    dish_id: best.row.dish.id,
+    name: best.row.dish.name,
+    restaurant_id: best.row.restaurant.id,
+    restaurant_name: best.row.restaurant.name,
+    is_open: best.row.restaurant.isOpen,
+    safety: best.safety,
   };
 }
 
