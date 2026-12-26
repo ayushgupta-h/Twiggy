@@ -6,7 +6,10 @@ import {
   streamText,
   type UIMessage,
 } from "ai";
-import { runDeterministicMcpFallback } from "@/src/agent/fallback-agent";
+import {
+  extractRecentDishes,
+  runDeterministicMcpFallback,
+} from "@/src/agent/fallback-agent";
 import { createGenieMcpClient } from "@/src/agent/mcp-client";
 import { getGenieModel } from "@/src/agent/model";
 import { buildGenieSystemPrompt } from "@/src/agent/prompt";
@@ -129,7 +132,12 @@ export async function POST(req: Request) {
           const forceDirectCitySwitch = Boolean(
             hinglish.requestedCity && hinglish.isCityChangeIntent,
           );
-          if (forceDirectCitySwitch) {
+          const forceDirectBulkAdd = Boolean(
+            (hinglish.selectAllRecent ||
+              (hinglish.isAddIntent && hinglish.selectedOrdinals.length >= 2)) &&
+              extractRecentDishes(rawMessages).length > 0,
+          );
+          if (forceDirectCitySwitch || forceDirectBulkAdd) {
             await runDeterministicMcpFallback({
               writer,
               mcpTools: execTools,
@@ -151,7 +159,7 @@ export async function POST(req: Request) {
             messages: modelMessages,
             tools,
             maxOutputTokens: 2500,
-            stopWhen: stepCountIs(6),
+            stopWhen: stepCountIs(10),
             onError: ({ error }) => {
               sawError = true;
               lastErrorMessage = formatUpstreamError(error);

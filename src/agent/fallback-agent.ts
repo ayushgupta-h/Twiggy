@@ -54,7 +54,9 @@ function unwrapEnvelope(raw: unknown): {
   return {};
 }
 
-function extractRecentDishes(messages: readonly UIMessage[]): NumberedDishCandidate[] {
+export function extractRecentDishes(
+  messages: readonly UIMessage[],
+): NumberedDishCandidate[] {
   for (let i = messages.length - 1; i >= 0; i--) {
     const msg = messages[i];
     if (msg?.role !== "assistant") continue;
@@ -94,9 +96,10 @@ function extractRecentDishes(messages: readonly UIMessage[]): NumberedDishCandid
               price: Number(d.price ?? 0),
               eta_mins: Number(d.eta_mins ?? r.eta_mins ?? 30),
             });
-            if (list.length >= 8) return list;
+            if (list.length >= 5) return list;
           }
         }
+        if (list.length > 0) return list;
       }
 
       if (toolName === "get_menu") {
@@ -111,8 +114,13 @@ function extractRecentDishes(messages: readonly UIMessage[]): NumberedDishCandid
             }>)
           : [];
         const list = dishes
-          .filter((d) => d.safe_for_user !== false && typeof d.dish_id === "string" && typeof d.name === "string")
-          .slice(0, 8)
+          .filter(
+            (d) =>
+              d.safe_for_user !== false &&
+              typeof d.dish_id === "string" &&
+              typeof d.name === "string",
+          )
+          .slice(0, 5)
           .map((d) => ({
             dish_id: d.dish_id!,
             name: d.name!,
@@ -122,6 +130,72 @@ function extractRecentDishes(messages: readonly UIMessage[]): NumberedDishCandid
           }));
         if (list.length > 0) return list;
       }
+
+      if (toolName === "get_contextual_suggestions") {
+        const suggestions = Array.isArray(env.data.suggestions)
+          ? (env.data.suggestions as Array<{
+              dish_id?: string;
+              name?: string;
+              restaurant_name?: string;
+              price?: number;
+              eta_mins?: number;
+            }>)
+          : [];
+        const list = suggestions
+          .filter((d) => typeof d.dish_id === "string" && typeof d.name === "string")
+          .slice(0, 5)
+          .map((d) => ({
+            dish_id: d.dish_id!,
+            name: d.name!,
+            restaurant_name:
+              typeof d.restaurant_name === "string" ? d.restaurant_name : "Kitchen",
+            price: Number(d.price ?? 0),
+            eta_mins: Number(d.eta_mins ?? 30),
+          }));
+        if (list.length > 0) return list;
+      }
+
+      if (toolName === "build_smart_combo") {
+        const items = Array.isArray(env.data.items)
+          ? (env.data.items as Array<{
+              dish_id?: string;
+              name?: string;
+              price?: number;
+            }>)
+          : [];
+        const restName =
+          typeof (env.data.restaurant as { name?: string } | undefined)?.name === "string"
+            ? (env.data.restaurant as { name: string }).name
+            : "Kitchen";
+        const comboEta = Number(env.data.eta_mins ?? 30);
+        const list = items
+          .filter((d) => typeof d.dish_id === "string" && typeof d.name === "string")
+          .slice(0, 5)
+          .map((d) => ({
+            dish_id: d.dish_id!,
+            name: d.name!,
+            restaurant_name: restName,
+            price: Number(d.price ?? 0),
+            eta_mins: comboEta,
+          }));
+        if (list.length > 0) return list;
+      }
+    }
+
+    // Fallback: extract explicit Dxxxx dish IDs mentioned in assistant text
+    const text = msg.parts
+      .filter((p): p is { type: "text"; text: string } => p.type === "text")
+      .map((p) => p.text)
+      .join(" ");
+    const ids = Array.from(new Set(Array.from(text.matchAll(/\b(D\d{4})\b/gi)).map((m) => m[1]!.toUpperCase())));
+    if (ids.length > 0) {
+      return ids.slice(0, 5).map((id) => ({
+        dish_id: id,
+        name: id,
+        restaurant_name: "Kitchen",
+        price: 0,
+        eta_mins: 30,
+      }));
     }
   }
   return [];
@@ -541,11 +615,32 @@ export async function runDeterministicMcpFallback({
     pushTarget(id);
   }
 
+  if (targets.length === 0 && hinglish.selectAllRecent && recentDishes.length > 0) {
+    for (const d of recentDishes) {
+      pushTarget(d.dish_id, d.name);
+    }
+  }
+
   if (targets.length === 0 && hinglish.selectedOrdinals.length > 0 && recentDishes.length > 0) {
     for (const ord of hinglish.selectedOrdinals) {
       const picked = recentDishes[ord - 1];
       if (picked) pushTarget(picked.dish_id, picked.name);
     }
+  }
+
+  if (
+    targets.length === 0 &&
+    (hinglish.selectAllRecent || hinglish.selectedOrdinals.length > 0) &&
+    recentDishes.length === 0
+  ) {
+    writeText(
+      writer,
+      isHi
+        ? "Abhi koi recent dish list nahi mili. Pehle bataiye kya khana hai (e.g. *\"paneer biryani dikhao\"*), phir main sab add kar dunga!"
+        : "I don't see a recent list of dishes yet. Tell me what you'd like to eat first (e.g. *\"show me paneer biryani\"*), then I can add them to your cart!",
+    );
+    writer.write({ type: "finish-step" });
+    return;
   }
 
   // Name-based multi-dish add (e.g., "add paneer biryani and masala dosa", "ek idli sambar bhi add karo")

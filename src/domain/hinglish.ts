@@ -11,6 +11,7 @@ export interface HinglishParseResult {
   quantityOverride?: number;
   selectedOrdinal?: number;
   selectedOrdinals: number[];
+  selectAllRecent: boolean;
   isAddIntent: boolean;
   maxPrice?: number;
   requestedCity?: string;
@@ -366,12 +367,41 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     }
   }
 
-  if (
-    selectedOrdinals.length === 0 &&
-    /\b(?:dono|both)\b/i.test(text) &&
-    /\b(?:add|daal|cart|le\s*lo|order)\b/i.test(text)
-  ) {
-    selectedOrdinals.push(1, 2);
+  const selectAllRecent =
+    /\b(?:(?:add|put|daal\s*do|daalo|le\s*lo)\s+(?:all(?:\s+(?:of\s+)?(?:these|those|them|the))?(?:\s+(?:dishes|items|options))?|them\s+all|everything)|all\s+(?:of\s+)?(?:these|those|the)?\s*(?:dishes|items|options)\s+(?:to|in)\s+(?:my\s+)?cart|(?:ye|yeh|in)\s+(?:sab|sabhi|saare|saari|sari|sare)\b|(?:sab|sabhi|saare|saari|sari|sare)\s+(?:dishes|items|options)?\s*(?:add|daal|cart|le\s*lo))\b/i.test(
+      text,
+    );
+
+  // Count-based list selection (e.g. "add these 2 dishes to cart", "add first 3 dishes", "ye teeno add karo")
+  if (!selectAllRecent) {
+    let countN: number | undefined;
+    const countRe1 =
+      /\b(?:these|those|the\s+first|first|top|ye|yeh|pehli|pehle|upar\s+ke|start\s+ke)\s+(2|3|4|5|two|three|four|five|do|teen|char|chaar|paanch|panch)\b/i;
+    const countRe2 =
+      /\b(?:add|put|daal\s*do|daalo|le\s*lo)\s+(2|3|4|5|two|three|four|five|do|teen|char|chaar|paanch|panch)\s+(?:dishes|items|options)\b/i;
+    const m1 = countRe1.exec(text) ?? countRe2.exec(text);
+    if (m1?.[1]) {
+      const tok = m1[1].toLowerCase();
+      const val = NUMBER_WORDS[tok] ?? Number.parseInt(tok, 10);
+      if (Number.isFinite(val) && val >= 2 && val <= 5) {
+        countN = val;
+      }
+    } else if (
+      selectedOrdinals.length === 0 &&
+      /\b(?:add|daal|cart|le\s*lo|order)\b/i.test(text)
+    ) {
+      if (/\bteeno\b/i.test(text)) countN = 3;
+      else if (/\bcharo\b/i.test(text)) countN = 4;
+      else if (/\b(?:paancho|pancho)\b/i.test(text)) countN = 5;
+      else if (/\b(?:dono|both)\b/i.test(text)) countN = 2;
+    }
+
+    if (countN !== undefined && (selectedOrdinals.length === 0 || (selectedOrdinals.length === 1 && selectedOrdinals[0] === 1 && m1 !== null))) {
+      selectedOrdinals.length = 0;
+      for (let i = 1; i <= countN; i++) {
+        selectedOrdinals.push(i);
+      }
+    }
   }
 
   const selectedOrdinal = selectedOrdinals[0];
@@ -382,6 +412,9 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     hints.push(
       `selected_ordinals=[${selectedOrdinals.map((n) => `#${n}`).join(",")}]`,
     );
+  }
+  if (selectAllRecent) {
+    hints.push("select_all_recent=true");
   }
 
   let maxPrice: number | undefined;
@@ -431,9 +464,10 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     !isCheckoutIntent &&
     !isConfirmation &&
     !isRemoval &&
-    /\b(?:add|daal\s*do|daalo|daalna|cart\s+mein|to\s+cart|bhi\s+add|also\s+add|bhi\s+daal|le\s+lo|dono|both)\b/i.test(
-      text,
-    );
+    (selectAllRecent ||
+      /\b(?:add|put\b.{0,30}\bin\s+(?:my\s+)?cart|to\s+(?:my\s+)?cart|daal\s*do|daalo|daalna|cart\s+mein|bhi\s+add|also\s+add|bhi\s+daal|le\s*lo|dono|both|teeno|charo|paancho|pancho)\b/i.test(
+        text,
+      ));
 
   if (isCheckoutIntent) hints.push("checkout_preview_intent=true");
   if (isConfirmation) hints.push("user_confirmation_intent=true");
@@ -451,6 +485,7 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     quantityOverride,
     selectedOrdinal,
     selectedOrdinals,
+    selectAllRecent,
     isAddIntent,
     maxPrice,
     requestedCity,

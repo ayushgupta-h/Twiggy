@@ -116,3 +116,31 @@ describe("multi-dish & autocorrected Hinglish parsing", () => {
     expect(ordTypo.selectedOrdinals).toEqual([2, 3]);
   });
 });
+
+describe("bulk & count-based dish selection parsing", () => {
+  it("detects add-all commands in English and Hinglish", () => {
+    for (const phrase of [
+      "add all these dishes to cart",
+      "add all of them",
+      "ye saari dishes add karo",
+      "sab add karo",
+      "ye sab cart mein daal do",
+    ]) {
+      const parsed = parseHinglishIntent(phrase);
+      expect(parsed.selectAllRecent, phrase).toBe(true);
+      expect(parsed.isAddIntent, phrase).toBe(true);
+    }
+  });
+
+  it("detects count-based selections without falsely matching item quantities", () => {
+    expect(parseHinglishIntent("add these 2 dishes to cart").selectedOrdinals).toEqual([1, 2]);
+    expect(parseHinglishIntent("add these two dishes").selectedOrdinals).toEqual([1, 2]);
+    expect(parseHinglishIntent("add first 3 dishes").selectedOrdinals).toEqual([1, 2, 3]);
+    expect(parseHinglishIntent("ye teeno add karo").selectedOrdinals).toEqual([1, 2, 3]);
+    expect(parseHinglishIntent("add top 2 dishes").selectedOrdinals).toEqual([1, 2]);
+
+    const qtyOnly = parseHinglishIntent("add 2 paneer biryani");
+    expect(qtyOnly.selectedOrdinals).toEqual([]);
+    expect(qtyOnly.selectAllRecent).toBe(false);
+  });
+});

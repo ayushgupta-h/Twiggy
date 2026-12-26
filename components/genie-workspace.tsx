@@ -12,7 +12,6 @@ import {
   LogOut,
   Menu,
   MessageCircle,
-  Mic,
   Plus,
   ReceiptText,
   RotateCcw,
@@ -799,34 +798,6 @@ export function GenieWorkspace({
 
           {user && (
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={voiceFlow.toggleWakeWord}
-                title={
-                  voiceFlow.wakeWordEnabled
-                    ? "Say 'Hey Twiggy' anytime to activate voice commands (click to turn off)"
-                    : "Enable hands-free 'Hey Twiggy' wake-word activation"
-                }
-                className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer ${
-                  voiceFlow.wakeWordEnabled
-                    ? "border-[color:var(--teal)]/50 bg-[color:var(--teal)]/12 text-[#165e56]"
-                    : "border-[rgba(61,36,21,0.16)] bg-[#fffaf1] text-[rgba(61,36,21,0.72)] hover:border-[color:var(--red)]/45"
-                }`}
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    voiceFlow.wakeWordEnabled
-                      ? "bg-[color:var(--teal)] animate-pulse"
-                      : "bg-[rgba(61,36,21,0.3)]"
-                  }`}
-                  aria-hidden="true"
-                />
-                <Mic className="h-3 w-3" aria-hidden="true" />
-                <span className="hidden sm:inline">
-                  {voiceFlow.wakeWordEnabled ? '"Hey Twiggy" On' : '"Hey Twiggy"'}
-                </span>
-              </button>
-
               <button
                 type="button"
                 onClick={() => setShowProfile(true)}

@@ -177,15 +177,16 @@ export function useVoiceFlow({
   const [interimTranscript, setInterimTranscript] = useState("");
   const [sttEngine, setSttEngine] = useState<"groq" | "browser">("browser");
   const [voiceLang, setVoiceLang] = useState<VoiceLanguageMode>("hinglish");
-  const [wakeWordEnabled, setWakeWordEnabled] = useState(false);
+  const [wakeWordEnabled, setWakeWordEnabled] = useState(true);
   const [wakeWordListening, setWakeWordListening] = useState(false);
 
   const continuousModeRef = useRef(false);
   const flowStateRef = useRef<VoiceFlowState>("idle");
   const voiceLangRef = useRef<VoiceLanguageMode>("hinglish");
-  const wakeWordEnabledRef = useRef(false);
+  const wakeWordEnabledRef = useRef(true);
   const wakeRecRef = useRef<SpeechRecognitionInstance | null>(null);
   const wakeRestartTimerRef = useRef<number | null>(null);
+  const wakeHandoffTimerRef = useRef<number | null>(null);
   const bargeRecRef = useRef<SpeechRecognitionInstance | null>(null);
   const bargeStartTimerRef = useRef<number | null>(null);
   const bargeRestartTimerRef = useRef<number | null>(null);
@@ -227,6 +228,10 @@ export function useVoiceFlow({
     if (wakeRestartTimerRef.current !== null) {
       window.clearTimeout(wakeRestartTimerRef.current);
       wakeRestartTimerRef.current = null;
+    }
+    if (wakeHandoffTimerRef.current !== null) {
+      window.clearTimeout(wakeHandoffTimerRef.current);
+      wakeHandoffTimerRef.current = null;
     }
     if (wakeRecRef.current) {
       try {
@@ -285,27 +290,6 @@ export function useVoiceFlow({
     synth.addEventListener?.("voiceschanged", warm);
     return () => {
       synth.removeEventListener?.("voiceschanged", warm);
-    };
-  }, []);
-
-  // Auto-arm "Hey Twiggy" silently when microphone permission is already granted
-  useEffect(() => {
-    if (typeof navigator === "undefined" || !navigator.permissions?.query) return;
-    let active = true;
-    try {
-      void navigator.permissions
-        .query({ name: "microphone" as PermissionName })
-        .then((status) => {
-          if (active && status.state === "granted") {
-            setWakeWordEnabled(true);
-          }
-        })
-        .catch(() => {});
-    } catch {
-      // Safari does not support microphone permission query
-    }
-    return () => {
-      active = false;
     };
   }, []);
 
@@ -708,7 +692,7 @@ export function useVoiceFlow({
     });
   }, [stopWakeListener]);
 
-  // Passive background "Hey Twiggy" wake-word listener (only when Voice Flow is idle)
+  // Always-on passive background "Hey Twiggy" wake-word listener (no button needed)
   useEffect(() => {
     if (!wakeWordEnabled || continuousMode || flowState !== "idle") {
       stopWakeListener();
@@ -723,6 +707,33 @@ export function useVoiceFlow({
     if (!Ctor) return;
 
     let cancelled = false;
+    let awaitingGesture = false;
+
+    const detachGestureRetry = () => {
+      awaitingGesture = false;
+      window.removeEventListener("pointerdown", retryOnGesture);
+      window.removeEventListener("keydown", retryOnGesture);
+    };
+
+    const retryOnGesture = () => {
+      detachGestureRetry();
+      if (
+        !cancelled &&
+        wakeWordEnabledRef.current &&
+        !continuousModeRef.current &&
+        flowStateRef.current === "idle" &&
+        !wakeRecRef.current
+      ) {
+        startPassive();
+      }
+    };
+
+    const armGestureRetry = () => {
+      if (awaitingGesture || cancelled) return;
+      awaitingGesture = true;
+      window.addEventListener("pointerdown", retryOnGesture, { once: true });
+      window.addEventListener("keydown", retryOnGesture, { once: true });
+    };
 
     const startPassive = () => {
       if (
@@ -730,7 +741,8 @@ export function useVoiceFlow({
         !wakeWordEnabledRef.current ||
         continuousModeRef.current ||
         flowStateRef.current !== "idle" ||
-        document.visibilityState === "hidden"
+        document.visibilityState === "hidden" ||
+        wakeRecRef.current
       ) {
         return;
       }
@@ -743,7 +755,7 @@ export function useVoiceFlow({
 
       let triggered = false;
       rec.onresult = (ev) => {
-        if (triggered) return;
+        if (triggered || cancelled) return;
         const startIdx = ev.resultIndex ?? 0;
         let snippet = "";
         for (let i = startIdx; i < ev.results.length; i++) {
@@ -753,6 +765,7 @@ export function useVoiceFlow({
         if (!check.matched) return;
 
         triggered = true;
+        detachGestureRetry();
         stopWakeListener();
         playWakeChime();
         continuousModeRef.current = true;
@@ -762,15 +775,24 @@ export function useVoiceFlow({
           setFlowState("thinking");
           onTranscriptRef.current(check.remainder);
         } else {
-          startListening();
+          setFlowState("listening");
+          wakeHandoffTimerRef.current = window.setTimeout(() => {
+            if (!cancelled && continuousModeRef.current) {
+              startListening();
+            }
+          }, 140);
         }
       };
 
       rec.onerror = (ev) => {
-        if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
-          wakeWordEnabledRef.current = false;
-          setWakeWordEnabled(false);
-          stopWakeListener();
+        if (
+          ev.error === "not-allowed" ||
+          ev.error === "service-not-allowed" ||
+          ev.error === "aborted" ||
+          ev.error === "audio-capture"
+        ) {
+          // Keep wake word enabled; silently retry on next user gesture
+          armGestureRetry();
         }
       };
 
@@ -780,6 +802,7 @@ export function useVoiceFlow({
         if (
           !cancelled &&
           !triggered &&
+          !awaitingGesture &&
           wakeWordEnabledRef.current &&
           !continuousModeRef.current &&
           flowStateRef.current === "idle"
@@ -793,13 +816,24 @@ export function useVoiceFlow({
         rec.start();
         setWakeWordListening(true);
       } catch {
+        wakeRecRef.current = null;
         setWakeWordListening(false);
+        armGestureRetry();
       }
     };
 
+    const onVisibility = () => {
+      if (document.visibilityState === "visible" && !wakeRecRef.current && !awaitingGesture) {
+        startPassive();
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibility);
     startPassive();
     return () => {
       cancelled = true;
+      detachGestureRetry();
+      document.removeEventListener("visibilitychange", onVisibility);
       stopWakeListener();
     };
   }, [wakeWordEnabled, continuousMode, flowState, voiceLang, startListening, stopWakeListener]);

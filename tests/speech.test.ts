@@ -262,3 +262,27 @@ describe("multi-dish buildVoiceReplySummary", () => {
     expect(en).toContain("Rs. 520");
   });
 });
+
+describe("bulk 5-dish buildVoiceReplySummary", () => {
+  it("keeps spoken summary concise when adding more than 3 dishes", () => {
+    const names = ["Dish A", "Dish B", "Dish C", "Dish D", "Dish E"];
+    const toolParts = names.map((_, idx) => ({
+      toolName: "add_to_cart",
+      output: {
+        ok: true,
+        data: {
+          items: names.slice(0, idx + 1).map((name) => ({ name })),
+          pricing: { grand_total: (idx + 1) * 150 },
+        },
+      },
+    }));
+
+    const en = buildVoiceReplySummary("fallback", toolParts, "en");
+    expect(en).toContain("Added 5 dishes to your cart, including Dish A, Dish B, and 3 more");
+    expect(en).toContain("Rs. 750");
+
+    const hi = buildVoiceReplySummary("fallback", toolParts, "hinglish");
+    expect(hi).toContain("5 dishes cart mein add ho gayi hain, including Dish A, Dish B aur 3 aur");
+    expect(hi).toContain("750 rupaye");
+  });
+});

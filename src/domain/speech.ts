@@ -211,22 +211,30 @@ export function buildVoiceReplySummary(
     const joinedNames =
       addedNames.length > 0
         ? isHinglish
-          ? addedNames.length === 2
-            ? `${addedNames[0]} aur ${addedNames[1]}`
-            : addedNames.join(", ")
-          : addedNames.length === 2
-            ? `${addedNames[0]} and ${addedNames[1]}`
-            : addedNames.join(", ")
+          ? addedNames.length > 3
+            ? `${addedNames[0]}, ${addedNames[1]} aur ${addedNames.length - 2} aur`
+            : addedNames.length === 2
+              ? `${addedNames[0]} aur ${addedNames[1]}`
+              : addedNames.join(", ")
+          : addedNames.length > 3
+            ? `${addedNames[0]}, ${addedNames[1]}, and ${addedNames.length - 2} more`
+            : addedNames.length === 2
+              ? `${addedNames[0]} and ${addedNames[1]}`
+              : addedNames.join(", ")
         : `${count} items`;
 
     if (isHinglish) {
       const totalClause =
         grandTotal !== undefined ? ` Total hai ${grandTotal} rupaye.` : "";
-      return `${count} dishes cart mein add ho gayi hain: ${joinedNames}.${totalClause} Kuch aur chahiye, ya order preview karoon?`;
+      return addedNames.length > 3
+        ? `${count} dishes cart mein add ho gayi hain, including ${joinedNames}.${totalClause} Kuch aur chahiye, ya order preview karoon?`
+        : `${count} dishes cart mein add ho gayi hain: ${joinedNames}.${totalClause} Kuch aur chahiye, ya order preview karoon?`;
     }
     const totalClause =
       grandTotal !== undefined ? ` Total is Rs. ${grandTotal}.` : "";
-    return `Added ${count} dishes to your cart: ${joinedNames}.${totalClause} Want anything else, or should I preview the order?`;
+    return addedNames.length > 3
+      ? `Added ${count} dishes to your cart, including ${joinedNames}.${totalClause} Want anything else, or should I preview the order?`
+      : `Added ${count} dishes to your cart: ${joinedNames}.${totalClause} Want anything else, or should I preview the order?`;
   }
 
   for (let i = toolParts.length - 1; i >= 0; i--) {
