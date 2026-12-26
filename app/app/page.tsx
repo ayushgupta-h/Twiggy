@@ -9,7 +9,7 @@ const VALID_TABS = new Set<WorkspaceTab>(["chat", "explore", "orders"]);
 export default async function TwiggyAppPage({
   searchParams,
 }: {
-  searchParams: Promise<{ prompt?: string; tab?: string }>;
+  searchParams: Promise<{ prompt?: string; tab?: string; onboarding?: string }>;
 }) {
   const [initialUser, params] = await Promise.all([
     resolveInitialUser(),
@@ -23,12 +23,15 @@ export default async function TwiggyAppPage({
   const initialTab: WorkspaceTab = VALID_TABS.has(rawTab as WorkspaceTab)
     ? (rawTab as WorkspaceTab)
     : "chat";
+  const initialNeedsOnboarding =
+    params.onboarding === "1" || params.onboarding === "true";
 
   return (
     <GenieWorkspace
       initialUser={initialUser}
       initialPrompt={initialPrompt}
       initialTab={initialTab}
+      initialNeedsOnboarding={initialNeedsOnboarding}
     />
   );
 }

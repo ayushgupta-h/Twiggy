@@ -144,13 +144,18 @@ export function GenieWorkspace({
   initialUser,
   initialPrompt,
   initialTab = "chat",
+  initialNeedsOnboarding = false,
 }: {
   initialUser: ClientUser | null;
   initialPrompt?: string;
   initialTab?: WorkspaceTab;
+  initialNeedsOnboarding?: boolean;
 }) {
   const router = useRouter();
   const [user, setUser] = useState<ClientUser | null>(initialUser);
+  const [needsOnboarding, setNeedsOnboarding] = useState(
+    Boolean(initialUser && initialNeedsOnboarding),
+  );
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(initialTab);
   const [showProfile, setShowProfile] = useState(false);
   const [cart, setCart] = useState<CartSidebarData | null>(null);
@@ -373,6 +378,7 @@ export function GenieWorkspace({
         };
         if (!cancelled && json.ok && json.data?.user) {
           setUser(json.data.user);
+          setNeedsOnboarding(true);
         }
       } catch {
         // ignore redirect completion error
@@ -575,6 +581,7 @@ export function GenieWorkspace({
     await fetch("/api/auth/logout", { method: "POST" });
     stopActiveSpeech(audioRef);
     setUser(null);
+    setNeedsOnboarding(false);
     setCart(null);
     setOrders([]);
     setMessages([]);
@@ -744,6 +751,33 @@ export function GenieWorkspace({
       </div>
     </div>
   );
+
+  if (user && needsOnboarding) {
+    const cleanNextUrl = (() => {
+      const sp = new URLSearchParams();
+      if (initialTab !== "chat") sp.set("tab", initialTab);
+      if (initialPrompt) sp.set("prompt", initialPrompt);
+      const qs = sp.toString();
+      return qs ? `/app?${qs}` : "/app";
+    })();
+
+    return (
+      <div className="twiggy-app flex min-h-screen items-center justify-center bg-[color:var(--cream)] p-4">
+        <AuthProfileModal
+          mode="onboarding"
+          user={user}
+          onClose={() => {}}
+          onSuccess={(updatedUser) => {
+            setUser(updatedUser);
+            setNeedsOnboarding(false);
+            setWeatherRefreshKey((k) => k + 1);
+            router.replace(cleanNextUrl);
+            void refreshSidebar();
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="twiggy-app flex h-screen overflow-hidden bg-[color:var(--cream)]">
@@ -1249,6 +1283,7 @@ export function GenieWorkspace({
           onClose={() => router.push("/")}
           onSuccess={(u) => {
             setUser(u);
+            setNeedsOnboarding(true);
             setWeatherRefreshKey((k) => k + 1);
           }}
         />

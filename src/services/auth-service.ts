@@ -12,9 +12,8 @@ import {
 } from "@/src/domain/auth";
 import { getCityInfo, normalizeCity } from "@/src/domain/cities";
 import {
-  normalizeAllergens,
   normalizeDiet,
-  type CanonicalAllergen,
+  normalizeUserAllergens,
   type UserDiet,
 } from "@/src/domain/guardrails";
 import {
@@ -32,7 +31,7 @@ export interface SafeUser {
   lat: number;
   lng: number;
   diet: UserDiet;
-  allergens: CanonicalAllergen[];
+  allergens: string[];
   default_budget: number;
   is_eval_user: boolean;
   created_at: string;
@@ -48,7 +47,7 @@ export function toSafeUser(row: UserRow): SafeUser {
     lat: row.lat,
     lng: row.lng,
     diet: normalizeDiet(row.diet),
-    allergens: normalizeAllergens(row.allergens),
+    allergens: normalizeUserAllergens(row.allergens),
     default_budget: row.defaultBudget,
     is_eval_user: row.isEvalUser,
     created_at: row.createdAt.toISOString(),
@@ -195,7 +194,7 @@ export function buildFallbackFirebaseUser(
     lat: cityInfo.lat,
     lng: cityInfo.lng,
     diet: normalizeDiet(defaults?.diet),
-    allergens: normalizeAllergens(defaults?.allergens),
+    allergens: normalizeUserAllergens(defaults?.allergens),
     default_budget: defaults?.default_budget ?? 500,
     is_eval_user: false,
     created_at: new Date().toISOString(),
@@ -246,7 +245,7 @@ export async function syncFirebaseUserAndIssueToken(
         lat: cityInfo.lat,
         lng: cityInfo.lng,
         diet: normalizeDiet(defaults?.diet),
-        allergens: normalizeAllergens(defaults?.allergens),
+        allergens: normalizeUserAllergens(defaults?.allergens),
         defaultBudget: defaults?.default_budget ?? 500,
         isEvalUser: false,
       })
@@ -347,7 +346,7 @@ export async function signupUser(
 
   const cityInfo = getCityInfo(input.city ?? "Bengaluru");
   const diet = normalizeDiet(input.diet);
-  const allergens = normalizeAllergens(input.allergens);
+  const allergens = normalizeUserAllergens(input.allergens);
 
   const [created] = await db
     .insert(users)
@@ -467,7 +466,7 @@ export async function updateUserProfile(
       diet: patch.diet !== undefined ? normalizeDiet(patch.diet) : currentRow.diet,
       allergens:
         patch.allergens !== undefined
-          ? normalizeAllergens(patch.allergens)
+          ? normalizeUserAllergens(patch.allergens)
           : currentRow.allergens,
       defaultBudget:
         patch.default_budget !== undefined
@@ -502,7 +501,7 @@ export async function createEvalUserAndToken(input: EvalTokenInput): Promise<{
   email: string;
   profile: {
     diet: UserDiet;
-    allergens: CanonicalAllergen[];
+    allergens: string[];
     city: string;
     budget: number;
     lat: number;
@@ -514,7 +513,7 @@ export async function createEvalUserAndToken(input: EvalTokenInput): Promise<{
   const db = getDb();
   const cityInfo = getCityInfo(input.city ?? "Bengaluru");
   const diet = normalizeDiet(input.diet);
-  const allergens = normalizeAllergens(input.allergens);
+  const allergens = normalizeUserAllergens(input.allergens);
   const budget = input.budget ?? 500;
   const email = `eval-${randomUUID()}@twiggy.local`;
   const lat = input.lat ?? cityInfo.lat;

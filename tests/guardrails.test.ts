@@ -8,6 +8,7 @@ import {
   normalizeAllergen,
   normalizeAllergens,
   normalizeDiet,
+  normalizeUserAllergens,
   requiresHighValueConfirmation,
   resolveEffectiveDiet,
 } from "@/src/domain/guardrails";
@@ -108,5 +109,42 @@ describe("guardrails", () => {
     expect(requiresHighValueConfirmation(2000)).toBe(false);
     expect(requiresHighValueConfirmation(2001)).toBe(true);
     expect(requiresHighValueConfirmation(3500)).toBe(true);
+  });
+});
+
+describe("searchable & custom specific allergens", () => {
+  it("normalizes canonical synonyms and keeps custom specific allergy keywords", () => {
+    expect(
+      normalizeUserAllergens(["kaju", "moongfali", "Mushroom", "Mustard", "  Fish  "]),
+    ).toEqual(["tree_nut", "peanut", "mushroom", "mustard", "fish"]);
+  });
+
+  it("blocks dishes matching custom specific allergies and catalog synonyms", () => {
+    const mushroomHit = checkDishAllergens(
+      { name: "Mushroom Masala", allergens: [] },
+      ["mushroom"],
+    );
+    expect(mushroomHit.ok).toBe(false);
+    expect(mushroomHit.matchedAllergens).toContain("mushroom");
+
+    const fishHit = checkDishAllergens(
+      { name: "Goan Fish Curry", allergens: [] },
+      ["fish"],
+    );
+    expect(fishHit.ok).toBe(false);
+    expect(fishHit.matchedAllergens).toContain("fish");
+
+    const mustardHit = checkDishAllergens(
+      { name: "Mustard Prawns", allergens: ["shellfish"] },
+      ["mustard"],
+    );
+    expect(mustardHit.ok).toBe(false);
+    expect(mustardHit.matchedAllergens).toContain("mustard");
+
+    const safe = checkDishAllergens(
+      { name: "Jeera Rice", allergens: [] },
+      ["mushroom", "fish", "mustard"],
+    );
+    expect(safe.ok).toBe(true);
   });
 });

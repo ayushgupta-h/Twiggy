@@ -1,9 +1,9 @@
 import { extractDishBaseName } from "./combos";
-import { checkDishSafety, type CanonicalAllergen, type UserDiet } from "./guardrails";
+import { checkDishSafety, type UserDiet } from "./guardrails";
 
 interface SwapUserProfile {
   diet: UserDiet;
-  allergens: readonly CanonicalAllergen[];
+  allergens: readonly string[];
 }
 
 export type SwapGoal = "less_spicy" | "spicier" | "cheaper" | "faster" | "similar_safe";

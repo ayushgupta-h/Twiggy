@@ -225,6 +225,122 @@ export const ALLERGEN_SYNONYMS: Record<CanonicalAllergen, readonly string[]> = {
   sesame: ["sesame", "til", "tahini", "gingelly"],
 };
 
+export const ALLERGEN_SEARCH_CATALOG: ReadonlyArray<{
+  id: string;
+  label: string;
+  keywords: readonly string[];
+  canonical: boolean;
+}> = [
+  { id: "peanut", label: "peanut", keywords: ALLERGEN_SYNONYMS.peanut, canonical: true },
+  { id: "dairy", label: "dairy", keywords: ALLERGEN_SYNONYMS.dairy, canonical: true },
+  { id: "tree_nut", label: "tree nut", keywords: ALLERGEN_SYNONYMS.tree_nut, canonical: true },
+  { id: "gluten", label: "gluten", keywords: ALLERGEN_SYNONYMS.gluten, canonical: true },
+  { id: "soy", label: "soy", keywords: ALLERGEN_SYNONYMS.soy, canonical: true },
+  { id: "shellfish", label: "shellfish", keywords: ALLERGEN_SYNONYMS.shellfish, canonical: true },
+  { id: "egg", label: "egg", keywords: ALLERGEN_SYNONYMS.egg, canonical: true },
+  { id: "sesame", label: "sesame", keywords: ALLERGEN_SYNONYMS.sesame, canonical: true },
+  {
+    id: "fish",
+    label: "fish",
+    keywords: ["fish", "machli", "seafood", "salmon", "tuna", "pomfret", "surmai", "rohu"],
+    canonical: false,
+  },
+  {
+    id: "mustard",
+    label: "mustard",
+    keywords: ["mustard", "rai", "sarson", "kasundi"],
+    canonical: false,
+  },
+  {
+    id: "mushroom",
+    label: "mushroom",
+    keywords: ["mushroom", "mushrooms", "khumb", "shiitake"],
+    canonical: false,
+  },
+  {
+    id: "coconut",
+    label: "coconut",
+    keywords: ["coconut", "nariyal", "copra"],
+    canonical: false,
+  },
+  {
+    id: "onion",
+    label: "onion",
+    keywords: ["onion", "onions", "pyaaz", "pyaz", "shallot"],
+    canonical: false,
+  },
+  {
+    id: "garlic",
+    label: "garlic",
+    keywords: ["garlic", "lehsun", "lasan", "lahsun"],
+    canonical: false,
+  },
+  {
+    id: "coriander",
+    label: "coriander",
+    keywords: ["coriander", "dhania", "cilantro"],
+    canonical: false,
+  },
+  {
+    id: "tomato",
+    label: "tomato",
+    keywords: ["tomato", "tomatoes", "tamatar"],
+    canonical: false,
+  },
+  {
+    id: "brinjal",
+    label: "brinjal",
+    keywords: ["brinjal", "baingan", "eggplant", "aubergine"],
+    canonical: false,
+  },
+  {
+    id: "capsicum",
+    label: "capsicum",
+    keywords: ["capsicum", "bell pepper", "shimla mirch"],
+    canonical: false,
+  },
+  {
+    id: "corn",
+    label: "corn",
+    keywords: ["corn", "maize", "makka", "sweet corn"],
+    canonical: false,
+  },
+  {
+    id: "mango",
+    label: "mango",
+    keywords: ["mango", "aam"],
+    canonical: false,
+  },
+  {
+    id: "strawberry",
+    label: "strawberry",
+    keywords: ["strawberry", "strawberries"],
+    canonical: false,
+  },
+  {
+    id: "caffeine",
+    label: "caffeine",
+    keywords: ["caffeine", "coffee", "espresso", "tea", "chai", "matcha"],
+    canonical: false,
+  },
+  {
+    id: "sulfites",
+    label: "sulfites",
+    keywords: ["sulfite", "sulfites", "sulphite", "sulphites"],
+    canonical: false,
+  },
+  {
+    id: "msg",
+    label: "msg",
+    keywords: ["msg", "ajinomoto", "monosodium glutamate"],
+    canonical: false,
+  },
+];
+
+const CUSTOM_CATALOG_BY_ID: Map<string, readonly string[]> = new Map(
+  ALLERGEN_SEARCH_CATALOG.filter((e) => !e.canonical).map((e) => [e.id, e.keywords]),
+);
+
 const SYNONYM_TO_CANONICAL: Map<string, CanonicalAllergen> = (() => {
   const map = new Map<string, CanonicalAllergen>();
   for (const [canonical, synonyms] of Object.entries(ALLERGEN_SYNONYMS) as [
@@ -258,6 +374,36 @@ export function normalizeAllergens(list: readonly string[] | null | undefined): 
   return Array.from(out);
 }
 
+/**
+ * Normalizes a user's restricted allergens list, mapping known synonyms to
+ * canonical IDs while preserving custom specific allergy keywords (e.g.
+ * "mushroom", "fish", "mustard", "coconut") so code-level guardrails block them.
+ */
+export function normalizeUserAllergens(
+  list: readonly string[] | null | undefined,
+): string[] {
+  if (!list || list.length === 0) return [];
+  const out = new Set<string>();
+  for (const item of list) {
+    if (!item || !item.trim()) continue;
+    const canonical = normalizeAllergen(item);
+    if (canonical) {
+      out.add(canonical);
+      continue;
+    }
+    const sanitized = item
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9\s-]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (sanitized.length >= 2 && sanitized.length <= 40) {
+      out.add(sanitized);
+    }
+  }
+  return Array.from(out);
+}
+
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -269,7 +415,7 @@ function matchesWordBoundary(text: string, term: string): boolean {
 
 export interface AllergenCheckResult {
   ok: boolean;
-  matchedAllergens: CanonicalAllergen[];
+  matchedAllergens: string[];
   matchedEvidence: string[];
   reason?: string;
 }
@@ -278,26 +424,48 @@ export function checkDishAllergens(
   dish: { name: string; allergens: readonly string[]; description?: string | null },
   userAllergens: readonly string[],
 ): AllergenCheckResult {
-  const normalizedUser = normalizeAllergens(userAllergens);
+  const normalizedUser = normalizeUserAllergens(userAllergens);
   if (normalizedUser.length === 0) {
     return { ok: true, matchedAllergens: [], matchedEvidence: [] };
   }
 
   const structuredDishAllergens = new Set(normalizeAllergens(dish.allergens));
+  const rawDishAllergensLower = new Set(
+    dish.allergens.map((a) => a.trim().toLowerCase()),
+  );
   const scanText = `${dish.name} ${dish.description ?? ""}`.toLowerCase();
 
-  const matchedAllergens = new Set<CanonicalAllergen>();
+  const matchedAllergens = new Set<string>();
   const matchedEvidence = new Set<string>();
 
   for (const allergen of normalizedUser) {
-    if (structuredDishAllergens.has(allergen)) {
+    const canonical = normalizeAllergen(allergen);
+    if (canonical) {
+      if (structuredDishAllergens.has(canonical)) {
+        matchedAllergens.add(canonical);
+        matchedEvidence.add(`allergen_tag:${canonical}`);
+        continue;
+      }
+
+      const synonyms = ALLERGEN_SYNONYMS[canonical];
+      for (const term of synonyms) {
+        if (matchesWordBoundary(scanText, term)) {
+          matchedAllergens.add(canonical);
+          matchedEvidence.add(`text_match:${term}`);
+          break;
+        }
+      }
+      continue;
+    }
+
+    // Custom specific allergy keyword (e.g. "mushroom", "fish", "mustard")
+    if (rawDishAllergensLower.has(allergen)) {
       matchedAllergens.add(allergen);
       matchedEvidence.add(`allergen_tag:${allergen}`);
       continue;
     }
-
-    const synonyms = ALLERGEN_SYNONYMS[allergen];
-    for (const term of synonyms) {
+    const customTerms = CUSTOM_CATALOG_BY_ID.get(allergen) ?? [allergen];
+    for (const term of customTerms) {
       if (matchesWordBoundary(scanText, term)) {
         matchedAllergens.add(allergen);
         matchedEvidence.add(`text_match:${term}`);
@@ -446,7 +614,7 @@ export interface DishSafetyResult {
   ok: boolean;
   code?: "DIET_VIOLATION" | "ALLERGEN_VIOLATION";
   reason?: string;
-  matchedAllergens: CanonicalAllergen[];
+  matchedAllergens: string[];
 }
 
 export function checkDishSafety(

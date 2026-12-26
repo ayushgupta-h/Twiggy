@@ -1,9 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Plus, Search, ShieldCheck, X } from "lucide-react";
 import { SUPPORTED_CITIES } from "@/src/domain/cities";
-import { CANONICAL_ALLERGENS, type UserDiet } from "@/src/domain/guardrails";
+import {
+  ALLERGEN_SEARCH_CATALOG,
+  normalizeAllergen,
+  type UserDiet,
+} from "@/src/domain/guardrails";
 import {
   isFirebaseBrowserConfigured,
   signInWithEmailFirebase,
@@ -87,7 +91,7 @@ export function AuthProfileModal({
   onClose,
   onSuccess,
 }: {
-  mode: "auth" | "profile";
+  mode: "auth" | "profile" | "onboarding";
   user: ClientUser | null;
   closable?: boolean;
   onClose: () => void;
@@ -101,6 +105,7 @@ export function AuthProfileModal({
   const [address, setAddress] = useState(user?.address ?? "");
   const [diet, setDiet] = useState<UserDiet>(user?.diet ?? "veg");
   const [allergens, setAllergens] = useState<string[]>(user?.allergens ?? []);
+  const [allergySearch, setAllergySearch] = useState("");
   const [budget, setBudget] = useState(String(user?.default_budget ?? 500));
   const [submitting, setSubmitting] = useState(false);
   const [googleStage, setGoogleStage] = useState<
@@ -109,7 +114,18 @@ export function AuthProfileModal({
   const [error, setError] = useState<string | null>(null);
 
   const googleLoading = googleStage !== "idle";
-  const canClose = mode === "profile" || closable;
+  const isProfileForm = mode === "profile" || mode === "onboarding";
+  const canClose = mode === "profile" || (mode === "auth" && closable);
+
+  useEffect(() => {
+    if (!isProfileForm || !user) return;
+    setName(user.name ?? "");
+    setCity(user.city ?? "Bengaluru");
+    setAddress(user.address ?? "");
+    setDiet(user.diet ?? "veg");
+    setAllergens(user.allergens ?? []);
+    setBudget(String(user.default_budget ?? 500));
+  }, [isProfileForm, user]);
 
   useEffect(() => {
     if (mode !== "auth") return;
@@ -131,6 +147,81 @@ export function AuthProfileModal({
     setAllergens((prev) =>
       prev.includes(a) ? prev.filter((x) => x !== a) : [...prev, a],
     );
+  };
+
+  const trimmedAllergyQuery = allergySearch.trim().toLowerCase();
+  const filteredAllergens = useMemo(() => {
+    if (!trimmedAllergyQuery) {
+      // Show all 8 canonical allergens plus popular Indian specific allergens by default
+      return ALLERGEN_SEARCH_CATALOG.slice(0, 12).map((entry) => ({
+        ...entry,
+        matchedKeyword: null as string | null,
+      }));
+    }
+    return ALLERGEN_SEARCH_CATALOG.map((entry) => {
+      const labelHit =
+        entry.label.toLowerCase().includes(trimmedAllergyQuery) ||
+        entry.id.toLowerCase().includes(trimmedAllergyQuery);
+      const kwHit =
+        entry.keywords.find((kw) => kw.toLowerCase().includes(trimmedAllergyQuery)) ??
+        null;
+      if (!labelHit && !kwHit) return null;
+      return {
+        ...entry,
+        matchedKeyword:
+          !labelHit && kwHit && kwHit.toLowerCase() !== entry.label.toLowerCase()
+            ? kwHit
+            : null,
+      };
+    }).filter(
+      (
+        x,
+      ): x is (typeof ALLERGEN_SEARCH_CATALOG)[number] & {
+        matchedKeyword: string | null;
+      } => x !== null,
+    );
+  }, [trimmedAllergyQuery]);
+
+  const customAllergyCandidate = useMemo(() => {
+    if (!trimmedAllergyQuery) return null;
+    const sanitized = trimmedAllergyQuery
+      .replace(/[^a-z0-9\s-]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (sanitized.length < 2 || sanitized.length > 40) return null;
+    const canonical = normalizeAllergen(sanitized);
+    if (canonical) return null;
+    const exactCatalogMatch = ALLERGEN_SEARCH_CATALOG.some(
+      (e) => e.id === sanitized || e.label.toLowerCase() === sanitized,
+    );
+    if (exactCatalogMatch) return null;
+    return sanitized;
+  }, [trimmedAllergyQuery]);
+
+  const addAllergyFromSearch = () => {
+    const q = allergySearch.trim();
+    if (!q) return;
+    const canonical = normalizeAllergen(q);
+    if (canonical) {
+      setAllergens((prev) => (prev.includes(canonical) ? prev : [...prev, canonical]));
+      setAllergySearch("");
+      return;
+    }
+    if (filteredAllergens.length === 1 && !customAllergyCandidate) {
+      const only = filteredAllergens[0]!;
+      setAllergens((prev) => (prev.includes(only.id) ? prev : [...prev, only.id]));
+      setAllergySearch("");
+      return;
+    }
+    const sanitized = q
+      .toLowerCase()
+      .replace(/[^a-z0-9\s-]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (sanitized.length >= 2 && sanitized.length <= 40) {
+      setAllergens((prev) => (prev.includes(sanitized) ? prev : [...prev, sanitized]));
+      setAllergySearch("");
+    }
   };
 
   const exchangeFirebaseToken = async (
@@ -322,16 +413,36 @@ export function AuthProfileModal({
       <div
         role="dialog"
         aria-modal="true"
-        className="w-full max-w-md rounded-2xl border border-neutral-200 bg-white p-5 text-neutral-900 shadow-2xl"
+        className={`w-full max-w-md rounded-2xl border p-5 text-neutral-900 shadow-2xl max-h-[92vh] overflow-y-auto ${
+          mode === "onboarding"
+            ? "border-[rgba(61,36,21,0.16)] bg-[#fffaf1] text-[color:var(--brown)]"
+            : "border-neutral-200 bg-white"
+        }`}
       >
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-base font-bold text-neutral-900">
-            {mode === "profile"
-              ? "Dietary Profile & Guardrails"
-              : authTab === "login"
-                ? "Sign in to Twiggy Genie"
-                : "Create Account"}
-          </h2>
+        <div className="flex items-start justify-between gap-3 mb-4">
+          <div>
+            {mode === "onboarding" && (
+              <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-[color:var(--teal)]/35 bg-[color:var(--teal)]/12 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#165e56]">
+                <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                Step 1 of 1 · Safety &amp; Preferences
+              </div>
+            )}
+            <h2 className="text-base font-bold text-neutral-900">
+              {mode === "onboarding"
+                ? "Complete Your Profile & Allergies"
+                : mode === "profile"
+                  ? "Dietary Profile & Guardrails"
+                  : authTab === "login"
+                    ? "Sign in to Twiggy Genie"
+                    : "Create Account"}
+            </h2>
+            {mode === "onboarding" && (
+              <p className="mt-1 text-xs leading-relaxed text-[rgba(61,36,21,0.72)]">
+                Tell Genie your city, diet, and any specific allergies (enforced in code
+                on every dish) before entering Genie Chat.
+              </p>
+            )}
+          </div>
           {canClose && (
             <button
               type="button"
@@ -422,7 +533,7 @@ export function AuthProfileModal({
             </>
           )}
 
-          {(mode === "profile" || authTab === "signup") && (
+          {(isProfileForm || authTab === "signup") && (
             <>
               <div>
                 <label className="mb-1 block font-medium text-neutral-700">Name</label>
@@ -431,7 +542,7 @@ export function AuthProfileModal({
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:border-orange-500 focus:outline-none"
+                  className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm focus:border-orange-500 focus:outline-none"
                   placeholder="Aarav Sharma"
                 />
               </div>
@@ -464,28 +575,126 @@ export function AuthProfileModal({
                   </select>
                 </div>
               </div>
-              <div>
-                <label className="mb-1 block font-medium text-neutral-700">
-                  Restricted Allergens (blocked in code)
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {CANONICAL_ALLERGENS.map((a) => {
-                    const active = allergens.includes(a);
-                    return (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block font-medium text-neutral-700">
+                    Restricted Allergens (blocked in code)
+                  </label>
+                  {allergens.length > 0 && (
+                    <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-700">
+                      {allergens.length} selected
+                    </span>
+                  )}
+                </div>
+
+                {allergens.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 rounded-lg border border-red-200/80 bg-red-50/70 p-2">
+                    {allergens.map((a) => (
                       <button
                         key={a}
                         type="button"
                         onClick={() => toggleAllergen(a)}
-                        className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                        title={`Remove ${a.replace("_", " ")}`}
+                        className="inline-flex items-center gap-1 rounded-full border border-red-300 bg-red-100 px-2.5 py-0.5 text-[11px] font-semibold text-red-800 hover:bg-red-200 transition cursor-pointer"
+                      >
+                        <span>{a.replace("_", " ")}</span>
+                        <X className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-1.5">
+                  <div className="relative flex-1">
+                    <Search
+                      className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="text"
+                      value={allergySearch}
+                      onChange={(e) => setAllergySearch(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addAllergyFromSearch();
+                        }
+                      }}
+                      placeholder="Search allergies or ingredients (e.g. kaju, milk, mushroom, fish)..."
+                      className="w-full rounded-lg border border-neutral-300 bg-white py-2 pl-8 pr-7 text-xs focus:border-orange-500 focus:outline-none"
+                    />
+                    {allergySearch && (
+                      <button
+                        type="button"
+                        onClick={() => setAllergySearch("")}
+                        aria-label="Clear allergy search"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-neutral-400 hover:text-neutral-700 cursor-pointer"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={addAllergyFromSearch}
+                    disabled={!allergySearch.trim()}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-[11px] font-semibold text-neutral-700 hover:border-orange-400 hover:text-orange-700 disabled:opacity-40 cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Add
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {filteredAllergens.map((entry) => {
+                    const active = allergens.includes(entry.id);
+                    return (
+                      <button
+                        key={entry.id}
+                        type="button"
+                        onClick={() => {
+                          toggleAllergen(entry.id);
+                          if (trimmedAllergyQuery) setAllergySearch("");
+                        }}
+                        className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
                           active
                             ? "border-red-400 bg-red-100 text-red-800"
                             : "border-neutral-200 bg-neutral-50 text-neutral-600 hover:bg-neutral-100"
                         }`}
                       >
-                        {a.replace("_", " ")}
+                        {entry.label}
+                        {entry.matchedKeyword ? (
+                          <span className="ml-1 text-[10px] opacity-70">
+                            · matches &ldquo;{entry.matchedKeyword}&rdquo;
+                          </span>
+                        ) : null}
                       </button>
                     );
                   })}
+
+                  {customAllergyCandidate && !allergens.includes(customAllergyCandidate) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAllergens((prev) =>
+                          prev.includes(customAllergyCandidate)
+                            ? prev
+                            : [...prev, customAllergyCandidate],
+                        );
+                        setAllergySearch("");
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full border border-dashed border-orange-400 bg-orange-50 px-2.5 py-1 text-[11px] font-semibold text-orange-800 hover:bg-orange-100 transition cursor-pointer"
+                    >
+                      <Plus className="h-3 w-3" aria-hidden="true" />
+                      Add &ldquo;{customAllergyCandidate}&rdquo; as specific allergy
+                    </button>
+                  )}
+
+                  {filteredAllergens.length === 0 && !customAllergyCandidate && (
+                    <p className="text-[11px] text-neutral-500">
+                      Type at least 2 letters to add a custom allergy keyword.
+                    </p>
+                  )}
                 </div>
               </div>
               <div>
@@ -497,10 +706,10 @@ export function AuthProfileModal({
                   min={0}
                   value={budget}
                   onChange={(e) => setBudget(e.target.value)}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
                 />
               </div>
-              {mode === "profile" && (
+              {isProfileForm && (
                 <div>
                   <label className="mb-1 block font-medium text-neutral-700">
                     Delivery Address
@@ -509,7 +718,8 @@ export function AuthProfileModal({
                     type="text"
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
-                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+                    placeholder="Optional delivery landmark or street"
+                    className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
                   />
                 </div>
               )}
@@ -525,15 +735,21 @@ export function AuthProfileModal({
           <button
             type="submit"
             disabled={submitting || googleLoading}
-            className="w-full rounded-lg bg-orange-600 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-50"
+            className={`w-full rounded-lg py-2.5 text-sm font-semibold text-white disabled:opacity-50 cursor-pointer ${
+              mode === "onboarding"
+                ? "bg-[color:var(--red)] hover:bg-[color:var(--red-deep)] shadow-[0_6px_18px_rgba(227,28,28,0.24)]"
+                : "bg-orange-600 hover:bg-orange-700"
+            }`}
           >
             {submitting
               ? "Please wait..."
-              : mode === "profile"
-                ? "Save Profile"
-                : authTab === "login"
-                  ? "Sign in"
-                  : "Create Account"}
+              : mode === "onboarding"
+                ? "Save & Enter Genie Chat"
+                : mode === "profile"
+                  ? "Save Profile"
+                  : authTab === "login"
+                    ? "Sign in"
+                    : "Create Account"}
           </button>
 
           {mode === "auth" && (

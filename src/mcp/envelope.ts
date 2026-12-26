@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { CanonicalAllergen, UserDiet } from "@/src/domain/guardrails";
+import type { UserDiet } from "@/src/domain/guardrails";
 import type { SafeAlternativeDish } from "@/src/services/commerce-service";
 
 export interface McpAuthExtra {
@@ -11,7 +11,7 @@ export interface McpAuthExtra {
   lat: number;
   lng: number;
   diet: UserDiet;
-  allergens: CanonicalAllergen[];
+  allergens: string[];
   defaultBudget: number;
 }
 

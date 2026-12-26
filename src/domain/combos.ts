@@ -1,11 +1,11 @@
 import type { PricingSnapshot } from "@/src/db/schema";
 import { calculateDeliveryEtaMins, type GeoPoint } from "./eta";
-import { checkDishSafety, type CanonicalAllergen, type UserDiet } from "./guardrails";
+import { checkDishSafety, type UserDiet } from "./guardrails";
 import { calculateReconciledPricing } from "./pricing";
 
 export interface UserSafetyProfile {
   diet: UserDiet;
-  allergens: readonly CanonicalAllergen[];
+  allergens: readonly string[];
 }
 
 export type MealRole = "main" | "side" | "dessert";

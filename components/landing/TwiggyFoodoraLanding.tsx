@@ -56,7 +56,7 @@ export function TwiggyFoodoraLanding({
           data?: { user?: ClientUser };
         };
         if (!cancelled && json.ok && json.data?.user) {
-          window.location.assign("/app");
+          window.location.assign("/app?onboarding=1");
         }
       } catch {
         // ignore redirect completion error; user can click Sign in again
@@ -81,8 +81,8 @@ export function TwiggyFoodoraLanding({
     setUser(nextUser);
     setAuthModalOpen(false);
     const dest = pendingPrompt
-      ? `/app?prompt=${encodeURIComponent(pendingPrompt)}`
-      : "/app";
+      ? `/app?onboarding=1&prompt=${encodeURIComponent(pendingPrompt)}`
+      : "/app?onboarding=1";
     window.location.assign(dest);
   };
 

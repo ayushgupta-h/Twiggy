@@ -17,10 +17,9 @@ import { calculateDeliveryEtaMins } from "@/src/domain/eta";
 import {
   checkDishAllergens,
   checkDishSafety,
-  normalizeAllergens,
   normalizeDiet,
+  normalizeUserAllergens,
   requiresHighValueConfirmation,
-  type CanonicalAllergen,
   type UserDiet,
 } from "@/src/domain/guardrails";
 import {
@@ -47,7 +46,7 @@ export interface GroupActor {
   participantId: string;
   displayName: string;
   diet: UserDiet;
-  allergens: CanonicalAllergen[];
+  allergens: string[];
   isHost: boolean;
   userId: string | null;
 }
@@ -57,7 +56,7 @@ export interface CrossAllergenWarning {
   dish_name: string;
   added_by: string;
   affected_participant: string;
-  matched_allergens: CanonicalAllergen[];
+  matched_allergens: string[];
   message: string;
 }
 
@@ -81,7 +80,7 @@ export interface GroupCartViewData {
     participant_id: string;
     display_name: string;
     diet: UserDiet;
-    allergens: CanonicalAllergen[];
+    allergens: string[];
     is_host: boolean;
   }>;
   items: Array<{
@@ -302,7 +301,7 @@ export async function getGroupCart(
         participant_id: p.id,
         display_name: p.displayName,
         diet: normalizeDiet(p.diet),
-        allergens: normalizeAllergens(p.allergens),
+        allergens: normalizeUserAllergens(p.allergens),
         is_host: p.isHost,
       })),
       items: itemRows.map(({ item, dish }) => ({
@@ -336,7 +335,7 @@ export async function joinGroupSession(
       participant_id: string;
       display_name: string;
       diet: UserDiet;
-      allergens: CanonicalAllergen[];
+      allergens: string[];
       is_host: boolean;
     };
     safe_menu: Array<{
@@ -382,7 +381,7 @@ export async function joinGroupSession(
   }
 
   const diet = normalizeDiet(input.diet);
-  const allergens = normalizeAllergens(input.allergens);
+  const allergens = normalizeUserAllergens(input.allergens);
   const guestToken = `grp_${randomBytes(24).toString("hex")}`;
   const tokenHash = hashToken(guestToken);
 
@@ -496,7 +495,7 @@ export async function authenticateGroupActor(
         participantId: participant.id,
         displayName: participant.displayName,
         diet: normalizeDiet(participant.diet),
-        allergens: normalizeAllergens(participant.allergens),
+        allergens: normalizeUserAllergens(participant.allergens),
         isHost: participant.isHost,
         userId: participant.userId,
       },
@@ -547,7 +546,7 @@ export async function authenticateGroupActor(
       participantId: participant.id,
       displayName: participant.displayName,
       diet: normalizeDiet(participant.diet),
-      allergens: normalizeAllergens(participant.allergens),
+      allergens: normalizeUserAllergens(participant.allergens),
       isHost: participant.isHost,
       userId: auth.user.id,
     },
