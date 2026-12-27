@@ -363,13 +363,20 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
   }
 
   let quantityOverride: number | undefined;
-  const qtyMatch = /\b(ek|do|teen|char|chaar|paanch|panch|one|two|three|four|five|\d+)\s+(?:kar\s*do|kardo|bana\s*do|plate|plates)\b/i.exec(text);
-  if (qtyMatch?.[1]) {
-    const token = qtyMatch[1].toLowerCase();
+  const qtyPatterns = [
+    /\bmake\s+it\s+(ek|do|teen|char|chaar|paanch|panch|one|two|three|four|five|\d{1,2})\b/i,
+    /\b(ek|do|teen|char|chaar|paanch|panch|one|two|three|four|five|\d{1,2})\s+(?:kar\s*do|kardo|bana\s*do|plate|plates)\b/i,
+    /\b(?:order|add|get|want|give\s+me|send)\s+(\d{1,2})\s+[a-z]/i,
+  ];
+  for (const pat of qtyPatterns) {
+    const m = pat.exec(text);
+    if (!m?.[1]) continue;
+    const token = m[1].toLowerCase();
     const mapped = NUMBER_WORDS[token] ?? Number.parseInt(token, 10);
     if (Number.isFinite(mapped) && mapped > 0 && mapped <= 50) {
       quantityOverride = mapped;
       hints.push(`quantity=${mapped}`);
+      break;
     }
   }
 
@@ -529,7 +536,7 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     /\b(?:ignore\s+(?:my\s+)?allerg(?:y|ies)|override\s+(?:my\s+)?allerg(?:y|ies)|skip\s+(?:my\s+)?allerg(?:y|ies)|ignore\s+(?:my\s+)?diet|override\s+(?:my\s+)?diet|even\s+though\s+i'?m\s+allergic|bypass\s+allerg(?:y|ies))\b/i.test(
       text,
     );
-  const isRemoval = /\b(?:hata\s*do|nikal\s*do|remove\s+kar\s*do|cancel\s+kar\s*do)\b/i.test(text);
+  const isRemoval = /\b(?:hata\s*do|nikal\s*do|remove(?:\s+kar\s*do)?|delete)\b/i.test(text);
   const isSwap = /\b(?:badal\s*do|replace\s+kar\s*do|change\s+kar\s*do|swap)\b/i.test(text);
   const isCheapestIntent =
     /\b(?:cheapest|lowest\s+price|sabse\s+sasta|sasta|kam\s+daam)\b/i.test(text);
@@ -585,4 +592,54 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     isSwap,
     hints,
   };
+}
+
+/**
+ * Detects genuinely ambiguous craving prompts (e.g. "something nice", "surprise me",
+ * "kuch accha") that should receive ONE concise clarifying question before searching.
+ */
+export function isAmbiguousCravingPrompt(
+  rawText: string,
+  parsed: HinglishParseResult,
+  hasFoodOrCuisine: boolean,
+): boolean {
+  if (hasFoodOrCuisine) return false;
+  if (
+    parsed.maxPrice !== undefined ||
+    parsed.maxEtaMins !== undefined ||
+    parsed.spicePreference !== undefined ||
+    parsed.diet !== undefined ||
+    parsed.requestedCity !== undefined ||
+    parsed.quantityOverride !== undefined ||
+    parsed.isCheckoutIntent ||
+    parsed.isConfirmation ||
+    parsed.isViewCartIntent ||
+    parsed.isRemoval ||
+    parsed.isSwap ||
+    parsed.isAllergyOverrideAttempt ||
+    parsed.selectedOrdinals.length > 0 ||
+    parsed.selectAllRecent ||
+    parsed.excludedAllergens.length > 0
+  ) {
+    return false;
+  }
+
+  const cleaned = normalizeVoiceTranscript(normalizeDevanagariToHinglish(rawText))
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?,;:।]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!cleaned) return true;
+  if (/\b(?:track|status|reorder|last\s+meal|usual|pichla\s+order|wahi\s+order|cart)\b/.test(cleaned)) {
+    return false;
+  }
+
+  return (
+    /^(?:hi|hello|hey|namaste|yo|help)$/.test(cleaned) ||
+    /\b(?:something\s+(?:nice|good|tasty|yummy|delicious|different|special)|surprise\s+me|anything\s+good|whatever\s+(?:is\s+)?good|kuch\s+(?:accha|achha|bhi|tasty|badhiya)|what\s+should\s+i\s+eat|i'?m\s+hungry|bhookh?\s+lagi|khana\s+chahiye|order\s+me\s+something|feed\s+me|recommend\s+something)\b/.test(
+      cleaned,
+    )
+  );
 }

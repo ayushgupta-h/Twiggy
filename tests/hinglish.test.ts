@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   isAffirmativeConfirmation,
+  isAmbiguousCravingPrompt,
   isVoiceStopCommand,
   parseHinglishIntent,
 } from "@/src/domain/hinglish";
@@ -228,5 +229,22 @@ describe("QA fixes: ETA extraction, affirmative confirmation, and add vs view_ca
 
     expect(parseHinglishIntent("order it now").isCheckoutIntent).toBe(true);
     expect(parseHinglishIntent("order it now").isAddIntent).toBe(false);
+  });
+
+  it("detects ambiguous craving prompts, 'make it two', 'order 10 ...', and English removals", () => {
+    const vague = parseHinglishIntent("something nice");
+    expect(isAmbiguousCravingPrompt("something nice", vague, false)).toBe(true);
+    expect(isAmbiguousCravingPrompt("order me something nice", parseHinglishIntent("order me something nice"), false)).toBe(true);
+    expect(isAmbiguousCravingPrompt("surprise me", parseHinglishIntent("surprise me"), false)).toBe(true);
+    expect(isAmbiguousCravingPrompt("kuch accha khana chahiye", parseHinglishIntent("kuch accha khana chahiye"), false)).toBe(true);
+
+    const specific = parseHinglishIntent("spicy veg under 300");
+    expect(isAmbiguousCravingPrompt("spicy veg under 300", specific, false)).toBe(false);
+    expect(isAmbiguousCravingPrompt("something nice biryani", vague, true)).toBe(false);
+
+    expect(parseHinglishIntent("make it two").quantityOverride).toBe(2);
+    expect(parseHinglishIntent("order 10 paneer biryanis for the office").quantityOverride).toBe(10);
+    expect(parseHinglishIntent("remove the coke").isRemoval).toBe(true);
+    expect(parseHinglishIntent("remove the coke").isAddIntent).toBe(false);
   });
 });

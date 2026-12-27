@@ -19,12 +19,18 @@ export async function GET(req: Request) {
 
   const url = new URL(req.url);
   const sp = url.searchParams;
+  const vegParam = sp.get("veg")?.trim().toLowerCase();
+  const dietFromQuery =
+    sp.get("diet") ??
+    sp.get("diet_override") ??
+    (vegParam === "true" || vegParam === "1" ? "veg" : undefined);
+
   const result = await searchRestaurants(auth.user, {
     query: sp.get("query") ?? sp.get("q") ?? undefined,
     cuisine: sp.get("cuisine") ?? undefined,
     city: sp.get("city") ?? undefined,
-    diet_override: sp.get("diet") ?? sp.get("diet_override") ?? undefined,
-    max_price: parseNumber(sp.get("max_price")),
+    diet_override: dietFromQuery,
+    max_price: parseNumber(sp.get("max_price") ?? sp.get("price")),
     min_rating: parseNumber(sp.get("min_rating")),
     max_eta_mins: parseNumber(sp.get("max_eta_mins")),
     spice_level: parseNumber(sp.get("spice_level")),

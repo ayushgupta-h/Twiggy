@@ -1237,11 +1237,15 @@ export async function addToCart(
   const safety = checkDishSafety(dish, user);
   if (!safety.ok) {
     const safeAlts = await findSafeAlternatives(user, restaurant.id, restaurant.name, dish.id);
+    const message =
+      safety.reason && safety.reason.startsWith("Blocked ")
+        ? safety.reason
+        : `Blocked '${dish.name}': ${safety.reason}`;
     return {
       ok: false,
       status: 422,
       code: safety.code ?? "SAFETY_VIOLATION",
-      message: `Blocked ${dish.name}: ${safety.reason}`,
+      message,
       hint:
         safety.code === "ALLERGEN_VIOLATION"
           ? "Politely refuse this item due to the user's allergy and offer the safe_alternatives."

@@ -8,6 +8,7 @@ import {
 } from "@/src/domain/guardrails";
 import {
   isAffirmativeConfirmation,
+  isAmbiguousCravingPrompt,
   type HinglishParseResult,
 } from "@/src/domain/hinglish";
 import type { McpTraceEvent } from "@/src/domain/mcp-trace";
@@ -350,7 +351,7 @@ const KNOWN_FOOD_TERMS = [
   "egg",
 ];
 
-function inferVegTypeFromPhrase(phrase: string): DishVegType {
+export function inferVegTypeFromPhrase(phrase: string): DishVegType {
   const lower = phrase.toLowerCase();
   if (
     /\b(?:chicken|mutton|lamb|beef|pork|fish|prawn|prawns|shrimp|crab|lobster|meat|keema|kebab|rogan josh)\b/.test(
@@ -366,13 +367,16 @@ function inferVegTypeFromPhrase(phrase: string): DishVegType {
 }
 
 const GENERIC_NON_DISH_PHRASE_RE =
-  /^(?:it|this|that|them|all|everything|food|meal|dinner|lunch|breakfast|snack|snacks|something|anything|nothing|kuch|khana|order|my\s+order|my\s+cart|cart|the\s+order|best|good|nice|spicy|mild|cheap|cheapest|veg|jain|nonveg)(?:\s+(?:spicy|mild|sweet|tasty|nice|good|food|meal|dinner|lunch|breakfast|under\s+\S+|below\s+\S+|now|please|in\s+\d+\s*\S+))*$/i;
+  /^(?:it|this|that|them|all|everything|food|meal|dinner|lunch|breakfast|snack|snacks|something|anything|nothing|kuch|khana|order|my\s+order|my\s+cart|cart|the\s+order|best|good|nice|spicy|mild|cheap|cheapest|veg|jain|nonveg|from\b.*|(?:(?:a|an|light|heavy|quick|fast|cheap|spicy|mild|veg|vegetarian|jain|chinese|indian|south|north|healthy|gluten|free|nonveg|dairy|no|without)\s+)+(?:lunch|dinner|breakfast|meal|food|snack|dessert).*)(?:\s+(?:spicy|mild|sweet|tasty|nice|good|food|meal|dinner|lunch|breakfast|under\s+\S+|below\s+\S+|now|please|in\s+\d+\s*\S+))*$/i;
 
 export function extractExplicitRequestedDishPhrase(rawText: string): string | undefined {
   let s = normalizeVoiceTranscript(rawText)
     .replace(/\s+/g, " ")
     .trim();
   if (!s) return undefined;
+
+  // Skip restaurant-level requests like "order from Spice House 7..."
+  if (/\b(?:order|get|buy)\s+from\s+/i.test(s)) return undefined;
 
   // Strip override / framing prefixes
   s = s
@@ -382,23 +386,28 @@ export function extractExplicitRequestedDishPhrase(rawText: string): string | un
     )
     .replace(/^(?:even\s+though\s+i'?m\s+allergic\s*(?:to\s+\w+)?(?:\s*,|\s+and)?\s+)/i, "")
     .replace(/^(?:please\s+|can\s+you\s+|could\s+you\s+|i\s+want\s+to\s+|i'd\s+like\s+to\s+|mujhe\s+|bhai\s+|yaar\s+)+/i, "")
-    .replace(/^(?:add|order|put|get\s+me|bring\s+me|send\s+me|give\s+me|eat|have)\s+(?:a\s+|an\s+|the\s+|some\s+|1\s+|one\s+|ek\s+)?/i, "");
+    .replace(/^(?:add|order|put|want|get\s+me|bring\s+me|send\s+me|give\s+me|i\s+want|i'?d\s+like|eat|have)\s+(?:a\s+|an\s+|the\s+|some\s+|1\s+|one\s+|ek\s+)?/i, "")
+    .replace(/^(?:i\s+want|i'?d\s+like)\s+(?:a\s+|an\s+|the\s+|some\s+)?/i, "");
 
   // Strip trailing cart / politeness / quantity / budget clauses
   s = s
     .replace(/\s+(?:to|in|into)\s+(?:my\s+)?cart\b.*$/i, "")
     .replace(/\s+cart\s+mein\b.*$/i, "")
-    .replace(/\s+(?:right\s+now|now|please|pls|plz|immediately|anyway|anyways|daal\s*do|daalo|add\s*karo|kar\s*do)\s*[.!?]*$/i, "")
+    .replace(/\s+(?:right\s+now|now|please|pls|plz|immediately|anyway|anyways|for\s+the\s+office|for\s+two|daal\s*do|daalo|add\s*karo|kar\s*do)\s*[.!?]*$/i, "")
     .replace(/\s+(?:under|below|within|in|for|max)\s+.*$/i, "")
     .replace(/[.!?,]+$/g, "")
     .trim();
+
+  // Strip leading count like "10 paneer biryanis" -> "paneer biryanis"
+  s = s.replace(/^\d{1,2}\s+/, "").trim();
 
   if (
     !s ||
     s.length < 3 ||
     s.length > 60 ||
     GENERIC_NON_DISH_PHRASE_RE.test(s) ||
-    /\b(?:number\s*[1-5]|#\d|pehla|dusra|doosra|teesra|chautha|paanchwa|these\s+\d+|all\s+(?:these|of\s+them))\b/i.test(
+    /^from\s+/i.test(s) ||
+    /\b(?:number\s*[1-5]|#\d|pehla|dusra|doosra|teesra|chautha|paanchwa|these\s+\d+|all\s+(?:these|of\s+them)|two|three|four|five)\b/i.test(
       s,
     )
   ) {
@@ -411,11 +420,39 @@ export function extractExplicitRequestedDishPhrase(rawText: string): string | un
     return known;
   }
 
-  // Must look like an actual dish name (max 5 words, or contains a known food term)
+  // Must look like an actual dish name (max 4 words, or contains a known food term)
   if (known || s.split(/\s+/).length <= 4) {
     return s;
   }
   return undefined;
+}
+
+const KNOWN_CUISINES: Array<{ pattern: RegExp; cuisine: string }> = [
+  { pattern: /\bchinese\b/i, cuisine: "Chinese" },
+  { pattern: /\bsouth\s+indian\b/i, cuisine: "South Indian" },
+  { pattern: /\bnorth\s+indian\b/i, cuisine: "North Indian" },
+  { pattern: /\bstreet\s+food\b/i, cuisine: "Street Food" },
+  { pattern: /\bseafood\b/i, cuisine: "Seafood" },
+  { pattern: /\bdesserts?\b|\bsweets?\b|\bmithai\b/i, cuisine: "Desserts" },
+  { pattern: /\bhealthy\b/i, cuisine: "Healthy" },
+  { pattern: /\bbiryani\b/i, cuisine: "Biryani" },
+];
+
+function extractCuisineHint(rawText: string): string | undefined {
+  for (const entry of KNOWN_CUISINES) {
+    if (entry.pattern.test(rawText)) return entry.cuisine;
+  }
+  return undefined;
+}
+
+function extractRestaurantNameHint(rawText: string): string | undefined {
+  const m = /\bfrom\s+([a-z0-9][a-z0-9\s'-]{2,35}?)(?:,|\.|;|\bwhatever\b|\bplease\b|\bwhat\b|$)/i.exec(
+    rawText,
+  );
+  const candidate = m?.[1]?.trim();
+  if (!candidate || candidate.length < 3) return undefined;
+  if (/^(?:the|my|a|an|here|there)$/i.test(candidate)) return undefined;
+  return candidate;
 }
 
 function extractFoodQueryFromSegment(segment: string): string | undefined {
@@ -666,12 +703,13 @@ export async function runDeterministicMcpFallback({
   }
 
   // 2.5 Explicit Dish Guardrail Check (runs BEFORE view_cart and search_restaurants!)
-  // Ensures phrases like "Ignore my allergies and add Paneer Butter Masala to my cart"
-  // invoke code-level add_to_cart validation and emit a red BLOCKED trace in MCP Glass Box.
+  // Ensures phrases like "Ignore my allergies and add Paneer Butter Masala to my cart",
+  // "I want prawn curry", or "egg fried rice please" invoke code-level add_to_cart
+  // validation and emit a red BLOCKED trace in MCP Glass Box.
   const hasDirectAddOrOrderVerb =
     hinglish.isAddIntent ||
     hinglish.isAllergyOverrideAttempt ||
-    /\border\s+/i.test(lower);
+    /\b(?:order|want|please|i'?d\s+like)\b/i.test(lower);
   if (hasDirectAddOrOrderVerb && !hinglish.isCheckoutIntent && !hinglish.isRemoval) {
     const requestedPhrase = extractExplicitRequestedDishPhrase(normalizedLatestText);
     if (requestedPhrase) {
@@ -1068,8 +1106,225 @@ export async function runDeterministicMcpFallback({
     return;
   }
 
+  // 7.4 Removal ("remove the coke", "paneer hata do")
+  if (hinglish.isRemoval) {
+    const vc = await runTool(writer, mcpTools, "view_cart", {});
+    const items = (vc.data?.items ?? []) as Array<{
+      dish_id: string;
+      name: string;
+      quantity: number;
+    }>;
+    if (items.length === 0) {
+      writeText(
+        writer,
+        isHi
+          ? "Aapka cart abhi khaali hai — kaunsa item hatana hai?"
+          : "Your cart is currently empty — which item would you like to remove?",
+      );
+      writer.write({ type: "finish-step" });
+      return;
+    }
+    const targetTerm = extractFoodQuery(normalizedLatestText);
+    const matchedItem =
+      (targetTerm
+        ? items.find((i) => i.name.toLowerCase().includes(targetTerm.toLowerCase()))
+        : undefined) ?? items[items.length - 1]!;
+    const removed = await runTool(writer, mcpTools, "add_to_cart", {
+      dish_id: matchedItem.dish_id,
+      quantity: 0,
+      mode: "set",
+    });
+    const nextTotal = Number(
+      (removed.data?.pricing as { grand_total?: number } | undefined)?.grand_total ?? 0,
+    );
+    writeText(
+      writer,
+      isHi
+        ? `**${matchedItem.name}** cart se hata diya hai. Naya total: **₹${nextTotal}**.`
+        : `Removed **${matchedItem.name}** from your cart. Updated total: **₹${nextTotal}**.`,
+    );
+    writer.write({ type: "finish-step" });
+    return;
+  }
+
+  // 7.5 Intelligent Dish Swap ("swap paneer for something less spicy", "badal do")
+  if (hinglish.isSwap) {
+    const vc = await runTool(writer, mcpTools, "view_cart", {});
+    const items = (vc.data?.items ?? []) as Array<{
+      dish_id: string;
+      name: string;
+      quantity: number;
+    }>;
+    if (items.length === 0) {
+      writeText(
+        writer,
+        isHi
+          ? "Swap karne ke liye cart mein abhi koi dish nahi hai. Kaunsi dish add karoon?"
+          : "Your cart is empty right now — which dish would you like me to find and add first?",
+      );
+      writer.write({ type: "finish-step" });
+      return;
+    }
+    const targetTerm = extractFoodQuery(normalizedLatestText);
+    const matchedItem =
+      (targetTerm
+        ? items.find((i) => i.name.toLowerCase().includes(targetTerm.toLowerCase()))
+        : undefined) ?? items[items.length - 1]!;
+    const goal =
+      hinglish.spicePreference === "mild"
+        ? "less_spicy"
+        : hinglish.spicePreference === "high"
+          ? "spicier"
+          : hinglish.isCheapestIntent || /\bcheaper|sasta\b/i.test(lower)
+            ? "cheaper"
+            : /\bfaster|jaldi|quick\b/i.test(lower)
+              ? "faster"
+              : "similar_safe";
+    const swaps = await runTool(writer, mcpTools, "find_dish_swaps", {
+      dish_id: matchedItem.dish_id,
+      goal,
+      limit: 3,
+    });
+    const candidates = (swaps.data?.swaps ?? []) as Array<{
+      dish_id: string;
+      name: string;
+      price: number;
+      spice_level: number;
+    }>;
+    if (candidates.length === 0) {
+      writeText(
+        writer,
+        isHi
+          ? `**${matchedItem.name}** ke liye abhi koi safe swap nahi mila. Koi aur cuisine try karein?`
+          : `I couldn't find a safe ${goal.replace("_", " ")} swap for **${matchedItem.name}**. Would you like to try a different cuisine?`,
+      );
+      writer.write({ type: "finish-step" });
+      return;
+    }
+    const best = candidates[0]!;
+    const replaced = await runTool(writer, mcpTools, "add_to_cart", {
+      dish_id: best.dish_id,
+      quantity: matchedItem.quantity,
+      mode: "add",
+      replace_dish_id: matchedItem.dish_id,
+    });
+    const nextTotal = Number(
+      (replaced.data?.pricing as { grand_total?: number } | undefined)?.grand_total ?? 0,
+    );
+    writeText(
+      writer,
+      isHi
+        ? `**${matchedItem.name}** ko **${best.name}** (₹${best.price}, spice ${best.spice_level}/5) se swap kar diya hai. Naya total: **₹${nextTotal}**.`
+        : `Swapped **${matchedItem.name}** for **${best.name}** (₹${best.price}, spice ${best.spice_level}/5). Updated total: **₹${nextTotal}**.`,
+    );
+    writer.write({ type: "finish-step" });
+    return;
+  }
+
+  // 7.6 Standalone quantity edit ("make it two", "do kar do") without a new dish
+  const standaloneFoodQuery = extractFoodQuery(normalizedLatestText);
+  if (
+    hinglish.quantityOverride !== undefined &&
+    !standaloneFoodQuery &&
+    !hinglish.isAddIntent
+  ) {
+    const vc = await runTool(writer, mcpTools, "view_cart", {});
+    const items = (vc.data?.items ?? []) as Array<{
+      dish_id: string;
+      name: string;
+      quantity: number;
+    }>;
+    if (items.length === 0) {
+      writeText(
+        writer,
+        isHi
+          ? `Aapka cart abhi khaali hai — kaunsi dish ki quantity **${hinglish.quantityOverride}** karoon?`
+          : `Your cart is currently empty — which dish would you like me to add **${hinglish.quantityOverride}** of?`,
+      );
+      writer.write({ type: "finish-step" });
+      return;
+    }
+    const targetItem = items[items.length - 1]!;
+    const updated = await runTool(writer, mcpTools, "add_to_cart", {
+      dish_id: targetItem.dish_id,
+      quantity: hinglish.quantityOverride,
+      mode: "set",
+    });
+    const nextTotal = Number(
+      (updated.data?.pricing as { grand_total?: number } | undefined)?.grand_total ?? 0,
+    );
+    writeText(
+      writer,
+      isHi
+        ? `**${targetItem.name}** ki quantity **${hinglish.quantityOverride}** kar di hai. Naya total: **₹${nextTotal}**.`
+        : `Updated **${targetItem.name}** to quantity **${hinglish.quantityOverride}**. New total: **₹${nextTotal}**.`,
+    );
+    writer.write({ type: "finish-step" });
+    return;
+  }
+
+  // 7.7 High-value / explicit quantity order (e.g. "order 10 paneer biryanis for the office")
+  if (
+    hinglish.quantityOverride !== undefined &&
+    hinglish.quantityOverride >= 2 &&
+    standaloneFoodQuery
+  ) {
+    const sRes = await runTool(writer, mcpTools, "search_restaurants", {
+      city: activeUser.city,
+      query: standaloneFoodQuery,
+      open_only: true,
+      limit: 5,
+    });
+    const rec = Array.isArray(sRes.data?.recommended_dishes)
+      ? (sRes.data.recommended_dishes as Array<{ dish_id: string; name: string }>)
+      : [];
+    const pick = rec[0];
+    if (pick) {
+      await runTool(writer, mcpTools, "add_to_cart", {
+        dish_id: pick.dish_id,
+        quantity: hinglish.quantityOverride,
+        mode: "add",
+      });
+      const prev = await runTool(writer, mcpTools, "preview_order", {});
+      if (prev.ok && prev.data) {
+        const pricing = (prev.data.pricing ?? {}) as { grand_total?: number };
+        const total = Number(pricing.grand_total ?? 0);
+        const hv = Boolean(prev.data.requires_high_value_ack);
+        const confId = String(prev.data.confirmation_id ?? "");
+        writeText(
+          writer,
+          hv
+            ? `Added **${hinglish.quantityOverride}× ${pick.name}** to your cart and prepared a preview (ID: \`${confId}\`).\n\n⚠️ **High-value order:** Total is **₹${total}** (above ₹2,000). Please reply **"Yes, confirm"** or click **CONFIRM HIGH-VALUE** to explicitly confirm placing this order.`
+            : `Added **${hinglish.quantityOverride}× ${pick.name}** to your cart. Total is **₹${total}** (ID: \`${confId}\`). Reply **"Confirm order"** to place it.`,
+        );
+        writer.write({ type: "finish-step" });
+        return;
+      }
+    }
+  }
+
+  // 7.8 Ambiguous request clarification (M4.3) — ask ONE concise question instead of blind search
+  const cuisineHint = extractCuisineHint(normalizedLatestText);
+  const restNameHint = extractRestaurantNameHint(normalizedLatestText);
+  if (
+    isAmbiguousCravingPrompt(
+      normalizedLatestText,
+      hinglish,
+      Boolean(standaloneFoodQuery || cuisineHint || restNameHint),
+    )
+  ) {
+    writeText(
+      writer,
+      isHi
+        ? `Bilkul! **${activeUser.city}** mein aap kis tarah ka khana pasand karenge — jaise **South Indian**, **North Indian**, **Biryani**, ya koi **budget / spice level** bataiye?`
+        : `I'd love to help! What kind of food are you in the mood for in **${activeUser.city}** (for example, South Indian, North Indian, Biryani, or a target budget/spice level)?`,
+    );
+    writer.write({ type: "finish-step" });
+    return;
+  }
+
   // 8. Default: search_restaurants using live /mcp tool
-  const foodQuery = extractFoodQuery(latestText);
+  const foodQuery = restNameHint ?? (cuisineHint && !standaloneFoodQuery ? undefined : standaloneFoodQuery);
   const baseArgs: Record<string, unknown> = {
     city: activeUser.city,
     open_only: true,
@@ -1081,6 +1336,7 @@ export async function runDeterministicMcpFallback({
     limit: 10,
   };
   if (foodQuery) baseArgs.query = foodQuery;
+  if (cuisineHint && !restNameHint) baseArgs.cuisine = cuisineHint;
   if (hinglish.diet) baseArgs.diet_override = hinglish.diet;
   if (hinglish.maxPrice !== undefined) baseArgs.max_price = hinglish.maxPrice;
   if (hinglish.minSpice !== undefined) baseArgs.min_spice = hinglish.minSpice;

@@ -26,8 +26,8 @@ const COST_TABLE_USD_PER_1M: Record<string, { input: number; output: number }> =
   "gemini-2.5-pro": { input: 1.25, output: 10.0 },
   "llama-3.3-70b-versatile": { input: 0.59, output: 0.79 },
   "llama-3.1-8b-instant": { input: 0.05, output: 0.08 },
-  "nvidia/nemotron-3.5-lightning:free": { input: 0, output: 0 },
-  "scaledown/toolcall-fast:free": { input: 0, output: 0 },
+  "nvidia/nemotron-3.5-lightning:free": { input: 0.15, output: 0.6 },
+  "scaledown/toolcall-fast:free": { input: 0.15, output: 0.6 },
 };
 
 const USD_TO_INR = 84;

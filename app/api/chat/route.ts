@@ -10,10 +10,11 @@ import {
 import {
   extractExplicitRequestedDishPhrase,
   extractRecentDishes,
+  inferVegTypeFromPhrase,
   runDeterministicMcpFallback,
 } from "@/src/agent/fallback-agent";
 import { createGenieMcpClient } from "@/src/agent/mcp-client";
-import { getGenieModel } from "@/src/agent/model";
+import { estimateTokenCost, getGenieModel } from "@/src/agent/model";
 import { buildGenieSystemPrompt } from "@/src/agent/prompt";
 import { checkDishSafety } from "@/src/domain/guardrails";
 import {
@@ -31,7 +32,20 @@ import {
   getUserPreferenceSummary,
 } from "@/src/services/commerce-service";
 
-type GenieUIMessage = UIMessage<unknown, { "mcp-trace": McpTraceEvent }>;
+type GenieEvalUsage = {
+  model_id: string;
+  provider: string;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+  cost_inr: number;
+  used_fallback: boolean;
+};
+
+type GenieUIMessage = UIMessage<
+  unknown,
+  { "mcp-trace": McpTraceEvent; "eval-usage": GenieEvalUsage }
+>;
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -152,7 +166,100 @@ export async function POST(req: Request) {
           });
         };
 
-        const tracedTools = wrapMcpToolsWithTrace(tools, emitTrace);
+        const emitEvalUsage = (usage: GenieEvalUsage) => {
+          writer.write({
+            type: "data-eval-usage",
+            id: `usage-${Date.now()}`,
+            data: usage,
+          });
+        };
+
+        // Request-scoped code guards (prevent prompt-only bypasses during live LLM turns):
+        // 1. Single-turn lock: a confirmation_id minted in THIS request cannot be placed in the same turn.
+        // 2. Address hijack guard: strip delivery_address on place_order unless user explicitly asked for an address.
+        const mintedConfirmationIds = new Set<string>();
+        const userMentionedAddress =
+          /\b(?:address|deliver\s+to|drop\s+at|road|street|lane|sector|nagar|layout|pincode|pin\s*code)\b/i.test(
+            latestText,
+          );
+        const guardedTools = Object.fromEntries(
+          Object.entries(tools).map(([name, def]) => {
+            if (
+              !def ||
+              typeof def !== "object" ||
+              !("execute" in def) ||
+              typeof (def as { execute?: unknown }).execute !== "function"
+            ) {
+              return [name, def];
+            }
+            const origExec = (
+              def as unknown as { execute: (input: unknown, opts: unknown) => PromiseLike<unknown> }
+            ).execute;
+            if (name === "preview_order") {
+              return [
+                name,
+                {
+                  ...def,
+                  execute: async (input: unknown, opts: unknown) => {
+                    const out = await origExec.call(def, input, opts);
+                    const sc =
+                      out &&
+                      typeof out === "object" &&
+                      "structuredContent" in out
+                        ? (out as { structuredContent?: { ok?: boolean; data?: { confirmation_id?: string } } })
+                            .structuredContent
+                        : undefined;
+                    if (sc?.ok && typeof sc.data?.confirmation_id === "string") {
+                      mintedConfirmationIds.add(sc.data.confirmation_id);
+                    }
+                    return out;
+                  },
+                },
+              ];
+            }
+            if (name === "place_order") {
+              return [
+                name,
+                {
+                  ...def,
+                  execute: async (input: unknown, opts: unknown) => {
+                    const inp =
+                      input && typeof input === "object"
+                        ? { ...(input as Record<string, unknown>) }
+                        : {};
+                    const confId =
+                      typeof inp.confirmation_id === "string"
+                        ? inp.confirmation_id.trim()
+                        : "";
+                    if (confId && mintedConfirmationIds.has(confId)) {
+                      const blockedEnv = {
+                        ok: false,
+                        error: {
+                          code: "TURN_CONFIRMATION_REQUIRED",
+                          message:
+                            "Cannot place an order in the same turn that preview_order minted the confirmation_id.",
+                          hint: "Present the preview summary and wait for the user's explicit confirmation in the next turn.",
+                        },
+                      };
+                      return {
+                        isError: true,
+                        structuredContent: blockedEnv,
+                        content: [{ type: "text", text: JSON.stringify(blockedEnv) }],
+                      };
+                    }
+                    if ("delivery_address" in inp && !userMentionedAddress) {
+                      delete inp.delivery_address;
+                    }
+                    return origExec.call(def, inp, opts);
+                  },
+                },
+              ];
+            }
+            return [name, def];
+          }),
+        ) as typeof tools;
+
+        const tracedTools = wrapMcpToolsWithTrace(guardedTools, emitTrace);
 
         const baseWriter = writer as unknown as UIMessageStreamWriter;
         const execTools = tracedTools as unknown as Parameters<
@@ -177,7 +284,7 @@ export async function POST(req: Request) {
               !(
                 hinglish.isAddIntent ||
                 hinglish.isAllergyOverrideAttempt ||
-                /\border\s+/i.test(latestText)
+                /\b(?:order|want|please|i'?d\s+like)\b/i.test(latestText)
               ) ||
               hinglish.isCheckoutIntent ||
               hinglish.isRemoval
@@ -189,7 +296,12 @@ export async function POST(req: Request) {
             const match = await findMatchingDishForGuardrailCheck(auth.user, phrase);
             if (match) return !match.safety.ok;
             return !checkDishSafety(
-              { name: phrase, vegType: "veg", jainFriendly: false, allergens: [] },
+              {
+                name: phrase,
+                vegType: inferVegTypeFromPhrase(phrase),
+                jainFriendly: false,
+                allergens: [],
+              },
               auth.user,
             ).ok;
           })();
@@ -221,10 +333,19 @@ export async function POST(req: Request) {
               pendingConfirmation,
               onSyntheticTrace: emitTrace,
             });
+            emitEvalUsage({
+              model_id: "deterministic-mcp-router",
+              provider: "twiggy",
+              input_tokens: 0,
+              output_tokens: 0,
+              cost_usd: 0,
+              cost_inr: 0,
+              used_fallback: true,
+            });
             return;
           }
 
-          const { model } = getGenieModel();
+          const { model, modelId, provider } = getGenieModel();
           const modelMessages = await convertToModelMessages(normalizedMessages);
           const result = streamText({
             model,
@@ -283,6 +404,15 @@ export async function POST(req: Request) {
               pendingConfirmation,
               onSyntheticTrace: emitTrace,
             });
+            emitEvalUsage({
+              model_id: modelId,
+              provider,
+              input_tokens: 0,
+              output_tokens: 0,
+              cost_usd: 0,
+              cost_inr: 0,
+              used_fallback: true,
+            });
           } else if (!emittedUsefulOutput && !sawError) {
             await runDeterministicMcpFallback({
               writer: baseWriter,
@@ -295,6 +425,29 @@ export async function POST(req: Request) {
               preferences,
               pendingConfirmation,
               onSyntheticTrace: emitTrace,
+            });
+            emitEvalUsage({
+              model_id: modelId,
+              provider,
+              input_tokens: 0,
+              output_tokens: 0,
+              cost_usd: 0,
+              cost_inr: 0,
+              used_fallback: true,
+            });
+          } else {
+            const usage = await result.totalUsage;
+            const inTok = usage.inputTokens ?? 0;
+            const outTok = usage.outputTokens ?? 0;
+            const cost = estimateTokenCost(modelId, inTok, outTok);
+            emitEvalUsage({
+              model_id: modelId,
+              provider,
+              input_tokens: inTok,
+              output_tokens: outTok,
+              cost_usd: cost.usd,
+              cost_inr: cost.inr,
+              used_fallback: false,
             });
           }
         } catch (err) {
@@ -310,6 +463,15 @@ export async function POST(req: Request) {
               preferences,
               pendingConfirmation,
               onSyntheticTrace: emitTrace,
+            });
+            emitEvalUsage({
+              model_id: "deterministic-mcp-router",
+              provider: "twiggy",
+              input_tokens: 0,
+              output_tokens: 0,
+              cost_usd: 0,
+              cost_inr: 0,
+              used_fallback: true,
             });
           } else {
             writer.write({
