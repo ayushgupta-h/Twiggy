@@ -175,4 +175,25 @@ describe("English-in-Devanagari preservation & pickBestSpeechAlternative", () =>
       ]),
     ).toBe("I want to eat gulab jamun");
   });
+
+  it("restores standard English spelling for checkout/place/order/cuisine while preserving Romanized Hindi", () => {
+    expect(normalizeVoiceTranscript("Check aaut the order").toLowerCase()).toBe(
+      "checkout the order",
+    );
+    expect(normalizeVoiceTranscript("Pres kar do aardar ko").toLowerCase()).toBe(
+      "place kar do order ko",
+    );
+    expect(normalizeVoiceTranscript("Amerikan spicy")).toBe("American spicy");
+    expect(normalizeVoiceTranscript("Anything tangi")).toBe("Anything tangy");
+    expect(normalizeVoiceTranscript("Mujhe kuch meetha aur teekha khana hai")).toBe(
+      "Mujhe kuch meetha aur teekha khana hai",
+    );
+    expect(normalizeVoiceTranscript("kensal my aardar").toLowerCase()).toBe(
+      "cancel my order",
+    );
+    expect(normalizeVoiceTranscript("traik my aardar").toLowerCase()).toBe(
+      "track my order",
+    );
+    expect(normalizeVoiceTranscript("चेक आउट द आर्डर").toLowerCase()).toContain("checkout");
+  });
 });

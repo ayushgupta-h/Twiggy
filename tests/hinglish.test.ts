@@ -391,3 +391,26 @@ describe("off-topic scope guard (food-only assistant)", () => {
     }
   });
 });
+
+describe("checkout and place-order voice typo routing", () => {
+  it("routes mangled English/Hinglish checkout and place-order phrases to preview_order / confirm", () => {
+    const checkOutTypo = parseHinglishIntent("Check aaut the order");
+    expect(checkOutTypo.isCheckoutIntent).toBe(true);
+    expect(isAmbiguousCravingPrompt("Check aaut the order", checkOutTypo, false)).toBe(false);
+
+    const placeTypo = parseHinglishIntent("Pres kar do aardar ko");
+    expect(placeTypo.isCheckoutIntent).toBe(true);
+    expect(isAffirmativeConfirmation("Pres kar do aardar ko")).toBe(true);
+    expect(isAmbiguousCravingPrompt("Pres kar do aardar ko", placeTypo, false)).toBe(false);
+
+    for (const phrase of [
+      "checkout the order",
+      "place order",
+      "place kar do order ko",
+      "order kar do",
+    ]) {
+      const parsed = parseHinglishIntent(phrase);
+      expect(parsed.isCheckoutIntent, phrase).toBe(true);
+    }
+  });
+});

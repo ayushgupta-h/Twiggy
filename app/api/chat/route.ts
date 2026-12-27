@@ -377,6 +377,12 @@ export async function POST(req: Request) {
               !forceDirectConfirm &&
               !forceDirectUnsafeGuardrail,
           );
+          const forceDirectCheckout = Boolean(
+            hinglish.isCheckoutIntent &&
+              !forceDirectConfirm &&
+              !forceDirectCitySwitch &&
+              !forceDirectUnsafeGuardrail,
+          );
           const forceDirectViewCart = Boolean(
             hinglish.isViewCartIntent &&
               !forceDirectConfirm &&
@@ -395,6 +401,7 @@ export async function POST(req: Request) {
           if (
             forceDirectConfirm ||
             forceDirectCitySwitch ||
+            forceDirectCheckout ||
             forceDirectViewCart ||
             forceDirectBulkAdd ||
             forceDirectUnsafeGuardrail ||

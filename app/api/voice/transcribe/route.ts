@@ -9,7 +9,7 @@ export const GNANI_STT_MODEL = "prisma-v3.0";
 export const MAX_AUDIO_BYTES = 10 * 1024 * 1024; // 10 MB (~30s+ audio)
 
 export const HINGLISH_WHISPER_PROMPT =
-  "Hey Twiggy! Suno, listen! Twiggy Genie food order in Romanized Hinglish (English letters only): Achha abhi na main Bengaluru mein hoon, mera location change karo, mujhe paneer biryani khani hai, budget 500 rupees, bina pyaaz lehsun, chatpata, pehla wala, dusra add karo, pehla aur dusra dono add karo, order kar do, checkout, haan confirm karo, band karo.";
+  "checkout, place order, cancel order, track order, view cart, reorder, add to cart, American, tangy, spicy, sweet, dessert, Bengaluru, Pune, Chennai, Mumbai, Hyderabad, meetha, teekha, khatta, kar do, dikhao, batao, bina pyaaz lehsun";
 
 function resolveAudioFilename(mimeType: string): string {
   const base = mimeType.split(";")[0]?.trim().toLowerCase() ?? "";

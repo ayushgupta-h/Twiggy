@@ -686,7 +686,7 @@ export async function runDeterministicMcpFallback({
     hinglish.isConfirmation ||
     (Boolean(activeConfId) && isAffirmativeConfirmation(latestText));
 
-  if (isConfirmReply) {
+  if (isConfirmReply && (Boolean(activeConfId) || !hinglish.isCheckoutIntent)) {
     if (!activeConfId) {
       writeText(
         writer,

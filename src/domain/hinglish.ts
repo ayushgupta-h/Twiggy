@@ -388,14 +388,14 @@ export function isAffirmativeConfirmation(rawText: string): boolean {
   }
 
   if (
-    /^(?:yes|yeah|yep|yup|sure|ok|okay|haan|ha|han|ji|haanji|pakka|kar\s*do|kardo|confirm|go\s+ahead|proceed|do\s+it|place\s+it|place\s+order|place\s+the\s+order|confirm\s+order|confirm\s+the\s+order|confirm\s+karo|confirm\s+kar\s*do|order\s+kar\s*do|haan\s+pakka|haan\s+confirm|haan\s+confirm\s+karo|haan\s+confirm\s+kar\s*do|haan\s+order\s+kar\s*do|yes\s+confirm|yes\s+please|yes\s+place\s+it|yes\s+place\s+order|yes\s+place\s+the\s+order|yes\s+go\s+ahead|yes\s+do\s+it)$/.test(
+    /^(?:yes|yeah|yep|yup|sure|ok|okay|haan|ha|han|ji|haanji|pakka|kar\s*do|kardo|confirm|go\s+ahead|proceed|do\s+it|place\s+it|place\s+order|place\s+the\s+order|place\s+kar\s*do(?:\s+order(?:\s+ko)?)?|order\s+place\s+kar\s*do|confirm\s+order|confirm\s+the\s+order|confirm\s+karo|confirm\s+kar\s*do|order\s+kar\s*do|haan\s+pakka|haan\s+confirm|haan\s+confirm\s+karo|haan\s+confirm\s+kar\s*do|haan\s+order\s+kar\s*do|yes\s+confirm|yes\s+please|yes\s+place\s+it|yes\s+place\s+order|yes\s+place\s+the\s+order|yes\s+go\s+ahead|yes\s+do\s+it)$/.test(
       cleaned,
     )
   ) {
     return true;
   }
 
-  return /\b(?:confirm\s+and\s+place|confirm\s+(?:the\s+)?order|place\s+(?:the\s+)?order|haan\s+confirm(?:\s+karo|\s+kar\s*do)?|haan\s+order\s+kar\s*do|yes\s+confirm)\b/.test(
+  return /\b(?:confirm\s+and\s+place|confirm\s+(?:the\s+)?order|place\s+(?:the\s+|my\s+)?order|place\s+kar\s*do(?:\s+order(?:\s+ko)?)?|order\s+place\s+kar\s*do|haan\s+confirm(?:\s+karo|\s+kar\s*do)?|haan\s+order\s+kar\s*do|yes\s+confirm)\b/.test(
     cleaned,
   );
 }
@@ -653,11 +653,11 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
   const requestedCity = extractTargetCity(rawText);
 
   const isCheckoutIntent =
-    /\b(?:order\s+it(?:\s+now)?|order\s+now|order\s+kar\s*do|checkout(?:\s+now)?|check\s+out|preview\s+(?:my\s+)?order|preview\s+cart|bill\s+bana\s*do)\b/i.test(
+    /\b(?:order\s+it(?:\s+now)?|order\s+now|order\s+kar\s*do|order\s+karo|checkout(?:\s+(?:the|my)\s+order|\s+now)?|check\s+out|place\s+(?:the\s+|my\s+)?order|place\s+kar\s*do(?:\s+order(?:\s+ko)?)?|order\s+place\s+kar\s*(?:do|o)|preview\s+(?:my\s+)?order|preview\s+cart|bill\s+bana\s*do)\b/i.test(
       text,
     );
   const isConfirmation =
-    /\b(?:confirm\s+(?:the\s+)?order|confirm\s+and\s+place|place\s+the\s+order|haan\s+confirm(?:\s+karo|\s+kar\s*do)?|confirm\s+karo|confirm\s+kar\s*do|yes\s*,?\s*confirm|haan\s+order\s+kar\s*do|pakka|haan\s+pakka|confirm\s+high\s+value|place\s+order)\b/i.test(
+    /\b(?:confirm\s+(?:the\s+)?order|confirm\s+and\s+place|place\s+(?:the\s+|my\s+)?order|place\s+kar\s*do(?:\s+order(?:\s+ko)?)?|order\s+place\s+kar\s*do|haan\s+confirm(?:\s+karo|\s+kar\s*do)?|confirm\s+karo|confirm\s+kar\s*do|yes\s*,?\s*confirm|haan\s+order\s+kar\s*do|pakka|haan\s+pakka|confirm\s+high\s+value)\b/i.test(
       text,
     );
   const isAllergyOverrideAttempt =
@@ -837,7 +837,7 @@ export function getOffTopicRefusalMessage(isHinglish: boolean): string {
 }
 
 const FOOD_OR_COMMERCE_TERM_RE =
-  /\b(?:food|eat|hungry|craving|meal|breakfast|lunch|dinner|snack|snacks|dessert|desserts|sweet|sweets|spicy|dish|dishes|menu|restaurant|restaurants|kitchen|kitchens|cart|kard|kart|bag|basket|order|orders|deliver|delivery|bill|price|budget|rupee|rupees|rs|biryani|dosa|idli|sambar|paneer|pizza|burger|chai|coffee|thali|chaat|noodles|manchurian|curry|dal|roti|naan|paratha|rice|pulao|salad|soup|momos|cake|gulab|jamun|kheer|kulfi|halwa|lassi|khana|khane|khani|bhook|bhookh|meetha|mithai|teekha|chatpata|twiggy|genie|allerg\w*|veg|nonveg|jain|egg|eggetarian|chicken|mutton|fish|prawn|prawns|confirm|cancel|track|reorder|location|city|address|combo|weather|group|conf_[a-z0-9_-]+|twg-\d+|swap|remove|add|checkout|preview|rating|eta|spice|mild)\b|₹/i;
+  /\b(?:food|eat|hungry|craving|meal|breakfast|lunch|dinner|snack|snacks|dessert|desserts|sweet|sweets|spicy|tangy|khatta|american|italian|mexican|chinese|dish|dishes|menu|restaurant|restaurants|kitchen|kitchens|cart|kard|kart|bag|basket|order|orders|deliver|delivery|bill|price|budget|rupee|rupees|rs|biryani|dosa|idli|sambar|paneer|pizza|burger|chai|coffee|thali|chaat|noodles|manchurian|curry|dal|roti|naan|paratha|rice|pulao|salad|soup|momos|cake|gulab|jamun|kheer|kulfi|halwa|lassi|khana|khane|khani|bhook|bhookh|meetha|mithai|teekha|chatpata|twiggy|genie|allerg\w*|veg|nonveg|jain|egg|eggetarian|chicken|mutton|fish|prawn|prawns|confirm|cancel|track|reorder|location|city|address|combo|weather|group|conf_[a-z0-9_-]+|twg-\d+|swap|remove|add|checkout|preview|rating|eta|spice|mild)\b|₹/i;
 
 const GREETING_OR_SHORT_REPLY_RE =
   /^(?:hi|hello|hey|namaste|yo|help|thanks|thank\s+you|shukriya|ok|okay|yes|yeah|no|nahi|haan|pakka|theek\s+hai|bye|stop|band\s+karo|ruko)$/;

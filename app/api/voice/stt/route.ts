@@ -76,7 +76,7 @@ export async function POST(req: Request) {
     upstream.append("model", "whisper-large-v3-turbo");
     upstream.append(
       "prompt",
-      "Hey Twiggy! Suno, listen! Twiggy Genie food order in Romanized Hinglish (English letters only): Achha abhi na main Bengaluru mein hoon, mera location change karo, mujhe paneer biryani khani hai, budget 500 rupees, bina pyaaz lehsun, chatpata, pehla wala, dusra add karo, pehla aur dusra dono add karo, order kar do, checkout, haan confirm karo, band karo.",
+      "checkout, place order, cancel order, track order, view cart, reorder, add to cart, American, tangy, spicy, sweet, dessert, Bengaluru, Pune, Chennai, Mumbai, Hyderabad, meetha, teekha, khatta, kar do, dikhao, batao, bina pyaaz lehsun",
     );
     upstream.append("response_format", "json");
     upstream.append("temperature", "0");
