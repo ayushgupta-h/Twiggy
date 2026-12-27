@@ -570,7 +570,24 @@ export function GenieWorkspace({
 
   const cartItemCount =
     cart?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
+  const cartReceiptCount = cart?.receipts?.length ?? (cartItemCount > 0 ? 1 : 0);
   const cartGrandTotal = cart?.pricing.grand_total ?? 0;
+
+  const handleUpdateCartItemQty = useCallback(
+    async (dishId: string, quantity: number) => {
+      try {
+        await fetch("/api/cart", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ dish_id: dishId, quantity, mode: "set" }),
+        });
+        await refreshSidebar();
+      } catch {
+        // ignore transient errors
+      }
+    },
+    [refreshSidebar],
+  );
 
   const formatSidebarOrderStatus = (status: string) => {
     switch (status) {
@@ -754,6 +771,7 @@ export function GenieWorkspace({
           <ShoppingCart className="h-3.5 w-3.5 text-[color:var(--brown)]" />
           <span>
             Cart ({cartItemCount} {cartItemCount === 1 ? "item" : "items"}
+            {cartReceiptCount >= 2 ? ` · ${cartReceiptCount} receipts` : ""}
             {cartItemCount > 0 ? ` · ₹${cartGrandTotal}` : ""})
           </span>
         </button>
@@ -1110,6 +1128,13 @@ export function GenieWorkspace({
                                     `Add number ${num} (${dish.name}, dish_id ${dish.dish_id}) to my cart.`,
                                   )
                                 }
+                                onSelectMultipleDishes={(selections) => {
+                                  const parts = selections.map(
+                                    (s) =>
+                                      `${s.quantity}x ${s.dish.name} (dish_id ${s.dish.dish_id})`,
+                                  );
+                                  handleSend(`Add ${parts.join(" and ")} to my cart.`);
+                                }}
                               />
                               {placedOrderId && (
                                 <div className="mt-2">
@@ -1352,6 +1377,7 @@ export function GenieWorkspace({
                 cart={cart}
                 activeOrders={orders}
                 onClearCart={handleClearCart}
+                onUpdateItemQty={handleUpdateCartItemQty}
                 onAskPreview={() => {
                   setCartDrawerOpen(false);
                   switchToChatWithPrompt(

@@ -53,6 +53,62 @@ export function calculateReconciledPricing(
   };
 }
 
+export interface RestaurantReceiptInput {
+  restaurant_id: string;
+  items: readonly PriceableItem[];
+  fees: FeeConfig;
+}
+
+export interface RestaurantReceiptResult {
+  restaurant_id: string;
+  pricing: PricingSnapshot;
+}
+
+/**
+ * Computes an independent reconciled receipt (subtotal, packaging, delivery,
+ * 5% GST, grand_total) per restaurant and sums them into a single combined
+ * PricingSnapshot so multi-restaurant carts never merge or drop fees.
+ */
+export function calculateMultiRestaurantPricing(
+  groups: readonly RestaurantReceiptInput[],
+): {
+  receipts: RestaurantReceiptResult[];
+  combined: PricingSnapshot;
+} {
+  const receipts: RestaurantReceiptResult[] = [];
+  let items_subtotal = 0;
+  let packaging_fee = 0;
+  let delivery_fee = 0;
+  let taxes = 0;
+  let grand_total = 0;
+  const combinedItems: PricingSnapshot["items"] = [];
+
+  for (const group of groups) {
+    const pricing = calculateReconciledPricing(group.items, group.fees);
+    if (pricing.items.length === 0) continue;
+    receipts.push({ restaurant_id: group.restaurant_id, pricing });
+    items_subtotal += pricing.items_subtotal;
+    packaging_fee += pricing.packaging_fee;
+    delivery_fee += pricing.delivery_fee;
+    taxes += pricing.taxes;
+    grand_total += pricing.grand_total;
+    combinedItems.push(...pricing.items);
+  }
+
+  return {
+    receipts,
+    combined: {
+      items_subtotal,
+      packaging_fee,
+      delivery_fee,
+      taxes,
+      grand_total,
+      currency: "INR",
+      items: combinedItems,
+    },
+  };
+}
+
 /**
  * Deterministic SHA-256 fingerprint of the cart contents + payable total.
  * Detects any silent mutation between preview_order and place_order.

@@ -8,6 +8,7 @@ import {
   type UIMessageStreamWriter,
 } from "ai";
 import {
+  extractExplicitDishQuantities,
   extractExplicitRequestedDishPhrase,
   extractRecentDishes,
   inferVegTypeFromPhrase,
@@ -274,10 +275,13 @@ export async function POST(req: Request) {
           const forceDirectCitySwitch = Boolean(
             hinglish.requestedCity && hinglish.isCityChangeIntent,
           );
+          const explicitDishEntries = extractExplicitDishQuantities(latestText);
           const forceDirectBulkAdd = Boolean(
-            (hinglish.selectAllRecent ||
-              (hinglish.isAddIntent && hinglish.selectedOrdinals.length >= 2)) &&
-              extractRecentDishes(rawMessages).length > 0,
+            explicitDishEntries.length >= 2 ||
+              (explicitDishEntries.length === 1 && explicitDishEntries[0]!.quantity >= 2) ||
+              ((hinglish.selectAllRecent ||
+                (hinglish.isAddIntent && hinglish.selectedOrdinals.length >= 2)) &&
+                extractRecentDishes(rawMessages).length > 0),
           );
           const forceDirectUnsafeGuardrail = await (async () => {
             if (

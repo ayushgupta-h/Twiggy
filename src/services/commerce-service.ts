@@ -31,6 +31,7 @@ import {
   type UserDiet,
 } from "@/src/domain/guardrails";
 import {
+  calculateMultiRestaurantPricing,
   calculateReconciledPricing,
   computeCartHash,
 } from "@/src/domain/pricing";
@@ -975,6 +976,27 @@ export async function getMenu(
   };
 }
 
+export interface CartReceipt {
+  restaurant_id: string;
+  restaurant_name: string;
+  city: string;
+  is_open: boolean;
+  eta_mins: number;
+  items: Array<{
+    dish_id: string;
+    name: string;
+    veg_type: string;
+    jain_friendly: boolean;
+    spice_level: number;
+    allergens: string[];
+    unit_price: number;
+    quantity: number;
+    line_total: number;
+    special_instructions: string | null;
+  }>;
+  pricing: PricingSnapshot;
+}
+
 export interface CartViewData {
   cart_id: string | null;
   restaurant: {
@@ -984,8 +1006,11 @@ export interface CartViewData {
     is_open: boolean;
     eta_mins: number;
   } | null;
+  receipts: CartReceipt[];
   items: Array<{
     dish_id: string;
+    restaurant_id: string;
+    restaurant_name: string;
     name: string;
     veg_type: string;
     jain_friendly: boolean;
@@ -1015,6 +1040,7 @@ async function buildCartViewForUser(user: SafeUser): Promise<CartViewData> {
     return {
       cart_id: null,
       restaurant: null,
+      receipts: [],
       items: [],
       pricing: emptyPricing,
       budget: user.default_budget,
@@ -1023,7 +1049,7 @@ async function buildCartViewForUser(user: SafeUser): Promise<CartViewData> {
     };
   }
 
-  const [rest] = await db
+  const [primaryRest] = await db
     .select()
     .from(restaurants)
     .where(eq(restaurants.id, cart.restaurantId))
@@ -1033,24 +1059,27 @@ async function buildCartViewForUser(user: SafeUser): Promise<CartViewData> {
     .select({
       item: cartItems,
       dish: dishes,
+      restaurant: restaurants,
     })
     .from(cartItems)
     .innerJoin(dishes, eq(cartItems.dishId, dishes.id))
+    .innerJoin(restaurants, eq(dishes.restaurantId, restaurants.id))
     .where(eq(cartItems.cartId, cart.id));
 
-  if (!rest || rows.length === 0) {
+  if (rows.length === 0) {
     const emptyPricing = calculateReconciledPricing([], { packagingFee: 0, deliveryFee: 0 });
     return {
       cart_id: cart.id,
-      restaurant: rest
+      restaurant: primaryRest
         ? {
-            restaurant_id: rest.id,
-            name: rest.name,
-            city: rest.city,
-            is_open: rest.isOpen,
-            eta_mins: calculateDeliveryEtaMins(15, user, rest).eta_mins,
+            restaurant_id: primaryRest.id,
+            name: primaryRest.name,
+            city: primaryRest.city,
+            is_open: primaryRest.isOpen,
+            eta_mins: calculateDeliveryEtaMins(15, user, primaryRest).eta_mins,
           }
         : null,
+      receipts: [],
       items: [],
       pricing: emptyPricing,
       budget: user.default_budget,
@@ -1059,54 +1088,106 @@ async function buildCartViewForUser(user: SafeUser): Promise<CartViewData> {
     };
   }
 
-  const pricing = calculateReconciledPricing(
-    rows.map(({ item, dish }) => ({
-      dish_id: dish.id,
-      name: dish.name,
-      unit_price: dish.price,
-      quantity: item.quantity,
-      special_instructions: item.specialInstructions,
+  // Group items by their true source restaurant (primary restaurant first, then alphabetical)
+  const grouped = new Map<string, { rest: RestaurantRow; rows: typeof rows }>();
+  for (const row of rows) {
+    const existing = grouped.get(row.restaurant.id);
+    if (existing) {
+      existing.rows.push(row);
+    } else {
+      grouped.set(row.restaurant.id, { rest: row.restaurant, rows: [row] });
+    }
+  }
+  const orderedGroups = Array.from(grouped.values()).sort((a, b) => {
+    if (a.rest.id === cart.restaurantId) return -1;
+    if (b.rest.id === cart.restaurantId) return 1;
+    return a.rest.name.localeCompare(b.rest.name);
+  });
+
+  const multi = calculateMultiRestaurantPricing(
+    orderedGroups.map((g) => ({
+      restaurant_id: g.rest.id,
+      items: g.rows.map(({ item, dish }) => ({
+        dish_id: dish.id,
+        name: dish.name,
+        unit_price: dish.price,
+        quantity: item.quantity,
+        special_instructions: item.specialInstructions,
+      })),
+      fees: { packagingFee: g.rest.packagingFee, deliveryFee: g.rest.deliveryFee },
     })),
-    { packagingFee: rest.packagingFee, deliveryFee: rest.deliveryFee },
   );
 
-  const maxPrep = Math.max(...rows.map((r) => r.dish.prepMinutes));
-  const eta = calculateDeliveryEtaMins(maxPrep, user, rest);
-  const overBudgetBy = Math.max(0, pricing.grand_total - user.default_budget);
+  const pricingByRest = new Map(multi.receipts.map((r) => [r.restaurant_id, r.pricing]));
+  const receipts: CartReceipt[] = orderedGroups.map((g) => {
+    const maxPrepForRest = Math.max(...g.rows.map((r) => r.dish.prepMinutes));
+    const etaForRest = calculateDeliveryEtaMins(maxPrepForRest, user, g.rest);
+    return {
+      restaurant_id: g.rest.id,
+      restaurant_name: g.rest.name,
+      city: g.rest.city,
+      is_open: g.rest.isOpen,
+      eta_mins: etaForRest.eta_mins,
+      items: g.rows.map(({ item, dish }) => ({
+        dish_id: dish.id,
+        name: dish.name,
+        veg_type: dish.vegType,
+        jain_friendly: dish.jainFriendly,
+        spice_level: dish.spiceLevel,
+        allergens: dish.allergens,
+        unit_price: dish.price,
+        quantity: item.quantity,
+        line_total: dish.price * item.quantity,
+        special_instructions: item.specialInstructions,
+      })),
+      pricing: pricingByRest.get(g.rest.id)!,
+    };
+  });
+
+  const effectivePrimaryRest = orderedGroups[0]!.rest;
+  const maxEta = Math.max(...receipts.map((r) => r.eta_mins));
+  const overBudgetBy = Math.max(0, multi.combined.grand_total - user.default_budget);
 
   return {
     cart_id: cart.id,
     restaurant: {
-      restaurant_id: rest.id,
-      name: rest.name,
-      city: rest.city,
-      is_open: rest.isOpen,
-      eta_mins: eta.eta_mins,
+      restaurant_id: effectivePrimaryRest.id,
+      name: effectivePrimaryRest.name,
+      city: effectivePrimaryRest.city,
+      is_open: receipts.every((r) => r.is_open),
+      eta_mins: maxEta,
     },
-    items: rows.map(({ item, dish }) => ({
-      dish_id: dish.id,
-      name: dish.name,
-      veg_type: dish.vegType,
-      jain_friendly: dish.jainFriendly,
-      spice_level: dish.spiceLevel,
-      allergens: dish.allergens,
-      unit_price: dish.price,
-      quantity: item.quantity,
-      line_total: dish.price * item.quantity,
-      special_instructions: item.specialInstructions,
-    })),
-    pricing,
+    receipts,
+    items: orderedGroups.flatMap((g) =>
+      g.rows.map(({ item, dish }) => ({
+        dish_id: dish.id,
+        restaurant_id: g.rest.id,
+        restaurant_name: g.rest.name,
+        name: dish.name,
+        veg_type: dish.vegType,
+        jain_friendly: dish.jainFriendly,
+        spice_level: dish.spiceLevel,
+        allergens: dish.allergens,
+        unit_price: dish.price,
+        quantity: item.quantity,
+        line_total: dish.price * item.quantity,
+        special_instructions: item.specialInstructions,
+      })),
+    ),
+    pricing: multi.combined,
     budget: user.default_budget,
     over_budget_by: overBudgetBy,
-    requires_high_value_ack: requiresHighValueConfirmation(pricing.grand_total),
+    requires_high_value_ack: requiresHighValueConfirmation(multi.combined.grand_total),
   };
 }
 
 export async function viewCart(user: SafeUser): Promise<ServiceResult<CartViewData>> {
   const data = await buildCartViewForUser(user);
   const warnings: string[] = [];
-  if (data.restaurant && !data.restaurant.is_open) {
-    warnings.push(`${data.restaurant.name} is currently CLOSED and cannot accept orders.`);
+  for (const r of data.receipts) {
+    if (!r.is_open) {
+      warnings.push(`${r.restaurant_name} is currently CLOSED and cannot accept orders.`);
+    }
   }
   if (data.over_budget_by > 0) {
     warnings.push(
@@ -1182,15 +1263,22 @@ export async function addToCart(
         .delete(cartItems)
         .where(and(eq(cartItems.cartId, existingCart.id), eq(cartItems.dishId, dish.id)));
       const remaining = await tx
-        .select({ id: cartItems.id })
+        .select({ id: cartItems.id, restaurantId: dishes.restaurantId })
         .from(cartItems)
+        .innerJoin(dishes, eq(cartItems.dishId, dishes.id))
         .where(eq(cartItems.cartId, existingCart.id));
       if (remaining.length === 0) {
         await tx.delete(carts).where(eq(carts.id, existingCart.id));
       } else {
+        const stillHasPrimary = remaining.some(
+          (r) => r.restaurantId === existingCart.restaurantId,
+        );
         await tx
           .update(carts)
-          .set({ updatedAt: new Date() })
+          .set({
+            ...(stillHasPrimary ? {} : { restaurantId: remaining[0]!.restaurantId }),
+            updatedAt: new Date(),
+          })
           .where(eq(carts.id, existingCart.id));
       }
     });
@@ -1370,6 +1458,7 @@ export interface PreviewOrderData {
     city: string;
     is_open: boolean;
   };
+  receipts: CartReceipt[];
   pricing: PricingSnapshot;
   eta_mins: number;
   delivery_address: string;
@@ -1502,6 +1591,7 @@ export async function previewOrder(
         city: cartView.restaurant.city,
         is_open: cartView.restaurant.is_open,
       },
+      receipts: cartView.receipts,
       pricing: cartView.pricing,
       eta_mins: cartView.restaurant.eta_mins,
       delivery_address: user.address,
@@ -1736,24 +1826,37 @@ export async function placeOrder(
         }
       }
 
-      const livePricing = calculateReconciledPricing(
-        liveItems.map((r) => ({
-          dish_id: r.dish.id,
-          name: r.dish.name,
-          unit_price: r.dish.price,
-          quantity: r.item.quantity,
-          special_instructions: r.item.specialInstructions,
+      const liveGrouped = new Map<string, { rest: RestaurantRow; rows: typeof liveItems }>();
+      for (const r of liveItems) {
+        const g = liveGrouped.get(r.restaurant.id);
+        if (g) g.rows.push(r);
+        else liveGrouped.set(r.restaurant.id, { rest: r.restaurant, rows: [r] });
+      }
+      const liveMulti = calculateMultiRestaurantPricing(
+        Array.from(liveGrouped.values()).map((g) => ({
+          restaurant_id: g.rest.id,
+          items: g.rows.map((r) => ({
+            dish_id: r.dish.id,
+            name: r.dish.name,
+            unit_price: r.dish.price,
+            quantity: r.item.quantity,
+            special_instructions: r.item.specialInstructions,
+          })),
+          fees: { packagingFee: g.rest.packagingFee, deliveryFee: g.rest.deliveryFee },
         })),
-        { packagingFee: rest.packagingFee, deliveryFee: rest.deliveryFee },
       );
+      const livePricing = liveMulti.combined;
 
       liveHash = computeCartHash(
         rest.id,
         liveItems.map((r) => ({ dish_id: r.dish.id, quantity: r.item.quantity })),
         livePricing.grand_total,
       );
-      const maxPrep = liveItems.length > 0 ? Math.max(...liveItems.map((r) => r.dish.prepMinutes)) : 15;
-      etaMins = calculateDeliveryEtaMins(maxPrep, user, rest).eta_mins;
+      const groupEtas = Array.from(liveGrouped.values()).map((g) => {
+        const maxPrepForGroup = Math.max(...g.rows.map((r) => r.dish.prepMinutes));
+        return calculateDeliveryEtaMins(maxPrepForGroup, user, g.rest).eta_mins;
+      });
+      etaMins = groupEtas.length > 0 ? Math.max(...groupEtas) : 15;
     }
 
     if (liveHash !== conf.cartHash) {

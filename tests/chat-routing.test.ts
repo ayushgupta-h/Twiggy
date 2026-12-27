@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { extractExplicitRequestedDishPhrase } from "@/src/agent/fallback-agent";
+import {
+  extractExplicitDishQuantities,
+  extractExplicitRequestedDishPhrase,
+} from "@/src/agent/fallback-agent";
 import { estimateTokenCost } from "@/src/agent/model";
 
 describe("chat routing helpers", () => {
@@ -51,5 +54,21 @@ describe("chat routing helpers", () => {
     const cost = estimateTokenCost("nvidia/nemotron-3.5-lightning:free", 10_000, 2_000);
     expect(cost.usd).toBeGreaterThan(0);
     expect(cost.inr).toBeGreaterThan(0);
+  });
+
+  it("extracts per-dish quantities from multi-select cart commands", () => {
+    expect(
+      extractExplicitDishQuantities(
+        "Add 2x Paneer Butter Masala (dish_id D1055) and 1x Dal Makhani (dish_id D1052) to my cart.",
+      ),
+    ).toEqual([
+      { dish_id: "D1055", quantity: 2 },
+      { dish_id: "D1052", quantity: 1 },
+    ]);
+
+    expect(extractExplicitDishQuantities("Add D1055 x 3 and D0018")).toEqual([
+      { dish_id: "D1055", quantity: 3 },
+      { dish_id: "D0018", quantity: 1 },
+    ]);
   });
 });

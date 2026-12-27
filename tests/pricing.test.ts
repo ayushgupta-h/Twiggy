@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   calculateGroupSplits,
+  calculateMultiRestaurantPricing,
   calculateReconciledPricing,
   computeCartHash,
   GST_RATE,
@@ -76,5 +77,51 @@ describe("pricing engine", () => {
 
     const totalSplit = splits.reduce((sum, s) => sum + s.total_owed, 0);
     expect(totalSplit).toBe(pricing.grand_total);
+  });
+
+  it("computes independent receipts per restaurant and reconciles combined totals exactly", () => {
+    const { receipts, combined } = calculateMultiRestaurantPricing([
+      {
+        restaurant_id: "R043",
+        items: [
+          { dish_id: "D1055", name: "Paneer Butter Masala", unit_price: 286, quantity: 2 },
+          { dish_id: "D1052", name: "Dal Makhani", unit_price: 286, quantity: 1 },
+        ],
+        fees: { packagingFee: 15, deliveryFee: 35 },
+      },
+      {
+        restaurant_id: "R031",
+        items: [
+          { dish_id: "D0800", name: "Veg Biryani", unit_price: 240, quantity: 1 },
+        ],
+        fees: { packagingFee: 20, deliveryFee: 45 },
+      },
+    ]);
+
+    expect(receipts).toHaveLength(2);
+    expect(receipts[0]!.restaurant_id).toBe("R043");
+    expect(receipts[0]!.pricing.items_subtotal).toBe(858);
+    expect(receipts[0]!.pricing.packaging_fee).toBe(15);
+    expect(receipts[0]!.pricing.delivery_fee).toBe(35);
+    expect(receipts[0]!.pricing.taxes).toBe(Math.round(858 * GST_RATE));
+
+    expect(receipts[1]!.restaurant_id).toBe("R031");
+    expect(receipts[1]!.pricing.items_subtotal).toBe(240);
+    expect(receipts[1]!.pricing.packaging_fee).toBe(20);
+    expect(receipts[1]!.pricing.delivery_fee).toBe(45);
+    expect(receipts[1]!.pricing.taxes).toBe(Math.round(240 * GST_RATE));
+
+    expect(combined.items_subtotal).toBe(
+      receipts[0]!.pricing.items_subtotal + receipts[1]!.pricing.items_subtotal,
+    );
+    expect(combined.packaging_fee).toBe(35);
+    expect(combined.delivery_fee).toBe(80);
+    expect(combined.taxes).toBe(
+      receipts[0]!.pricing.taxes + receipts[1]!.pricing.taxes,
+    );
+    expect(combined.grand_total).toBe(
+      receipts[0]!.pricing.grand_total + receipts[1]!.pricing.grand_total,
+    );
+    expect(combined.items).toHaveLength(3);
   });
 });

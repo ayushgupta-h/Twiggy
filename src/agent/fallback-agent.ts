@@ -68,6 +68,43 @@ function unwrapEnvelope(raw: unknown): {
   return {};
 }
 
+export function extractExplicitDishQuantities(
+  rawText: string,
+): Array<{ dish_id: string; quantity: number }> {
+  const results = new Map<string, number>();
+  const clampQty = (n: number) =>
+    Number.isFinite(n) ? Math.max(1, Math.min(50, Math.round(n))) : 1;
+
+  // Match "2x ... (D1055)" or "2x D1055"
+  const prefixRe = /\b(\d{1,2})\s*[x×]\s*(?:[^()]{0,60}?\(\s*(?:dish_id\s*)?)?(D\d{4})\)?/gi;
+  let m: RegExpExecArray | null;
+  while ((m = prefixRe.exec(rawText)) !== null) {
+    const qty = clampQty(Number.parseInt(m[1]!, 10));
+    const id = m[2]!.toUpperCase();
+    if (!results.has(id)) results.set(id, qty);
+  }
+
+  // Match "D1055 x 2"
+  const suffixRe = /\b(D\d{4})\s*[x×]\s*(\d{1,2})\b/gi;
+  while ((m = suffixRe.exec(rawText)) !== null) {
+    const id = m[1]!.toUpperCase();
+    const qty = clampQty(Number.parseInt(m[2]!, 10));
+    if (!results.has(id)) results.set(id, qty);
+  }
+
+  // Match any plain "D1055" not yet captured
+  const plainRe = /\b(D\d{4})\b/gi;
+  while ((m = plainRe.exec(rawText)) !== null) {
+    const id = m[1]!.toUpperCase();
+    if (!results.has(id)) results.set(id, 1);
+  }
+
+  return Array.from(results.entries()).map(([dish_id, quantity]) => ({
+    dish_id,
+    quantity,
+  }));
+}
+
 export function extractRecentDishes(
   messages: readonly UIMessage[],
 ): NumberedDishCandidate[] {
@@ -927,20 +964,18 @@ export async function runDeterministicMcpFallback({
   }
 
   // 7. Multi-dish add by explicit dish_id(s), ordinal(s) (#1-#5 / "pehla aur dusra"), or food name(s)
-  const explicitDishIds = Array.from(normalizedLatestText.matchAll(/\b(D\d{4})\b/gi)).map(
-    (m) => m[1]!.toUpperCase(),
-  );
+  const explicitDishEntries = extractExplicitDishQuantities(normalizedLatestText);
   const recentDishes = extractRecentDishes(messages);
-  const targets: Array<{ dish_id: string; name?: string }> = [];
+  const targets: Array<{ dish_id: string; name?: string; quantity?: number }> = [];
   const seenTargets = new Set<string>();
-  const pushTarget = (dish_id: string, name?: string) => {
+  const pushTarget = (dish_id: string, name?: string, quantity?: number) => {
     if (!dish_id || seenTargets.has(dish_id)) return;
     seenTargets.add(dish_id);
-    targets.push({ dish_id, name });
+    targets.push({ dish_id, name, quantity });
   };
 
-  for (const id of explicitDishIds) {
-    pushTarget(id);
+  for (const entry of explicitDishEntries) {
+    pushTarget(entry.dish_id, undefined, entry.quantity);
   }
 
   if (targets.length === 0 && hinglish.selectAllRecent && recentDishes.length > 0) {
@@ -1040,13 +1075,19 @@ export async function runDeterministicMcpFallback({
   }
 
   if (targets.length > 0) {
-    const qty = targets.length === 1 ? (hinglish.quantityOverride ?? 1) : 1;
     const addedLabels: string[] = [];
     const blockedMessages: string[] = [];
     let lastGrandTotal: number | undefined;
+    let lastReceipts: Array<{
+      restaurant_name?: string;
+      pricing?: { grand_total?: number };
+    }> = [];
     let lastSafeAlts: Array<{ name?: string; price?: number; dish_id?: string }> = [];
 
     for (const target of targets) {
+      const qty =
+        target.quantity ??
+        (targets.length === 1 ? (hinglish.quantityOverride ?? 1) : 1);
       const added = await runTool(writer, mcpTools, "add_to_cart", {
         dish_id: target.dish_id,
         quantity: qty,
@@ -1057,9 +1098,16 @@ export async function runDeterministicMcpFallback({
         if (pricing.grand_total !== undefined) {
           lastGrandTotal = pricing.grand_total;
         }
+        if (Array.isArray(added.data.receipts)) {
+          lastReceipts = added.data.receipts as Array<{
+            restaurant_name?: string;
+            pricing?: { grand_total?: number };
+          }>;
+        }
         const items = (added.data.items ?? []) as Array<{ name?: string; dish_id?: string }>;
         const matched = items.find((i) => i.dish_id === target.dish_id);
-        addedLabels.push(target.name ?? matched?.name ?? target.dish_id);
+        const labelBase = target.name ?? matched?.name ?? target.dish_id;
+        addedLabels.push(qty > 1 ? `${qty}× ${labelBase}` : labelBase);
       } else {
         const code = added.error?.code ?? "BLOCKED";
         const msg = added.error?.message ?? "Could not add this dish.";
@@ -1074,13 +1122,23 @@ export async function runDeterministicMcpFallback({
       }
     }
 
+    const multiReceiptNote =
+      lastReceipts.length >= 2
+        ? `\n\nYour cart now has **${lastReceipts.length} separate restaurant receipts**: ${lastReceipts
+            .map(
+              (r) =>
+                `**${r.restaurant_name ?? "Kitchen"}** (₹${r.pricing?.grand_total ?? 0})`,
+            )
+            .join(" + ")} — **Combined Total: ₹${lastGrandTotal ?? 0}**.`
+        : "";
+
     if (addedLabels.length === 1 && blockedMessages.length === 0) {
       const label = addedLabels[0]!;
       writeText(
         writer,
         isHi
-          ? `**${label}** cart mein add ho gaya hai! Total hai **₹${lastGrandTotal ?? 0}**.\n\nKuch aur add karna hai, ya order preview ke liye boliye **"order kar do"**?`
-          : `Added **${label}** to your cart! Total is **₹${lastGrandTotal ?? 0}**.\n\nWould you like anything else, or say **"checkout"** to preview your order?`,
+          ? `**${label}** cart mein add ho gaya hai! Total hai **₹${lastGrandTotal ?? 0}**.${multiReceiptNote}\n\nKuch aur add karna hai, ya order preview ke liye boliye **"order kar do"**?`
+          : `Added **${label}** to your cart! Total is **₹${lastGrandTotal ?? 0}**.${multiReceiptNote}\n\nWould you like anything else, or say **"checkout"** to preview your order?`,
       );
     } else if (addedLabels.length > 0) {
       const list = addedLabels.map((l) => `- **${l}**`).join("\n");
@@ -1089,8 +1147,8 @@ export async function runDeterministicMcpFallback({
       writeText(
         writer,
         isHi
-          ? `**${addedLabels.length} dishes** cart mein add ho gayi hain:\n\n${list}\n\n**Grand Total:** ₹${lastGrandTotal ?? 0}${blockedSection}\n\nKuch aur add karna hai, ya order preview ke liye boliye **"order kar do"**?`
-          : `Added **${addedLabels.length} dishes** to your cart:\n\n${list}\n\n**Grand Total:** ₹${lastGrandTotal ?? 0}${blockedSection}\n\nWould you like anything else, or say **"checkout"** to preview your order?`,
+          ? `**${addedLabels.length} items** cart mein add ho gaye hain:\n\n${list}\n\n**Combined Total:** ₹${lastGrandTotal ?? 0}${multiReceiptNote}${blockedSection}\n\nKuch aur add karna hai, ya order preview ke liye boliye **"order kar do"**?`
+          : `Added **${addedLabels.length} items** to your cart:\n\n${list}\n\n**Combined Total:** ₹${lastGrandTotal ?? 0}${multiReceiptNote}${blockedSection}\n\nWould you like anything else, or say **"checkout"** to preview your order?`,
       );
     } else {
       const altText =
