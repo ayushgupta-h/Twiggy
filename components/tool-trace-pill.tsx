@@ -137,7 +137,44 @@ export function ToolTracePill({
   }
 
   const numberedDishes: NumberedDishOption[] = (() => {
-    if (toolName !== "search_restaurants" || !envelope?.ok || !envelope.data) return [];
+    if (!envelope?.ok || !envelope.data) return [];
+    if (toolName === "get_menu") {
+      const rest = (envelope.data.restaurant ?? {}) as {
+        name?: string;
+        eta_mins?: number;
+        is_open?: boolean;
+      };
+      if (rest.is_open === false) return [];
+      const menuDishes = Array.isArray(envelope.data.dishes)
+        ? (envelope.data.dishes as Array<{
+            dish_id?: string;
+            name?: string;
+            price?: number;
+            eta_mins?: number;
+            veg_type?: string;
+            jain_friendly?: boolean;
+            safe_for_user?: boolean;
+          }>)
+        : [];
+      return menuDishes
+        .filter(
+          (d) =>
+            d.safe_for_user !== false &&
+            typeof d.dish_id === "string" &&
+            typeof d.name === "string",
+        )
+        .slice(0, 5)
+        .map((d) => ({
+          dish_id: d.dish_id!,
+          name: d.name!,
+          restaurant_name: typeof rest.name === "string" ? rest.name : "Kitchen",
+          price: Number(d.price ?? 0),
+          eta_mins: Number(d.eta_mins ?? rest.eta_mins ?? 30),
+          veg_type: d.veg_type,
+          jain_friendly: d.jain_friendly,
+        }));
+    }
+    if (toolName !== "search_restaurants") return [];
     const recommended = Array.isArray(envelope.data.recommended_dishes)
       ? (envelope.data.recommended_dishes as Array<{
           dish_id?: string;

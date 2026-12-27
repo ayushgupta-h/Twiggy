@@ -396,14 +396,6 @@ export async function POST(req: Request) {
               hinglish.spicePreference === undefined &&
               !extractExplicitRequestedDishPhrase(latestText),
           );
-          const forceDirectDessertSearch = Boolean(
-            !forceDirectCancel &&
-              hinglish.isSweetCraving &&
-              !hinglish.isAddIntent &&
-              !hinglish.isCheckoutIntent &&
-              !forceDirectConfirm &&
-              !forceDirectUnsafeGuardrail,
-          );
           const forceDirectCheckout = Boolean(
             !forceDirectCancel &&
               hinglish.isCheckoutIntent &&
@@ -418,8 +410,30 @@ export async function POST(req: Request) {
               !forceDirectCitySwitch &&
               !forceDirectUnsafeGuardrail,
           );
+          const forceDirectRestaurantMenu = Boolean(
+            hinglish.requestedRestaurant &&
+              !forceDirectCancel &&
+              !forceDirectConfirm &&
+              !forceDirectCitySwitch &&
+              !forceDirectCheckout &&
+              !forceDirectViewCart &&
+              !forceDirectUnsafeGuardrail &&
+              !hinglish.isAddIntent &&
+              !hinglish.isRemoval &&
+              !hinglish.isSwap,
+          );
+          const forceDirectDessertSearch = Boolean(
+            !forceDirectCancel &&
+              !forceDirectRestaurantMenu &&
+              hinglish.isSweetCraving &&
+              !hinglish.isAddIntent &&
+              !hinglish.isCheckoutIntent &&
+              !forceDirectConfirm &&
+              !forceDirectUnsafeGuardrail,
+          );
           const forceDirectEtaSearch = Boolean(
             !forceDirectCancel &&
+              !forceDirectRestaurantMenu &&
               hinglish.maxEtaMins !== undefined &&
               !forceDirectConfirm &&
               !forceDirectUnsafeGuardrail &&
@@ -438,6 +452,7 @@ export async function POST(req: Request) {
             forceDirectUnsafeGuardrail ||
             forceDirectReorder ||
             forceDirectFollowupClarify ||
+            forceDirectRestaurantMenu ||
             forceDirectDessertSearch ||
             forceDirectEtaSearch
           ) {

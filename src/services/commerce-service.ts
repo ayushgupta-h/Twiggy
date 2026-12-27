@@ -57,6 +57,7 @@ import {
   normalizeDishBaseName,
   type SearchSortMode,
 } from "@/src/domain/search-ranking";
+import { levenshteinDistance } from "@/src/domain/transliterate";
 import {
   getCityWeather,
   type WeatherContext,
@@ -128,6 +129,7 @@ export interface RecommendedDishItem {
 
 export interface SearchRestaurantsParams {
   query?: string;
+  restaurant_name?: string;
   cuisine?: string;
   city?: string;
   diet_override?: string;
@@ -325,6 +327,12 @@ export async function searchRestaurants(
     total_matches: number;
     max_eta_mins_requested?: number;
     available_in_other_cities?: string[];
+    other_city_restaurant_matches?: Array<{
+      restaurant_id: string;
+      name: string;
+      city: string;
+      is_open: boolean;
+    }>;
     fastest_available_dishes?: Array<{
       dish_id: string;
       restaurant_id: string;
@@ -361,10 +369,23 @@ export async function searchRestaurants(
   const effectiveProfile = { diet: effectiveDiet, allergens: user.allergens };
   const openOnly = params.open_only ?? true;
   const limit = Math.min(Math.max(params.limit ?? 10, 1), 30);
-  const queryLower = params.query?.trim().toLowerCase() ?? "";
+  const restaurantNameLower = params.restaurant_name?.trim().toLowerCase() ?? "";
+  const queryLower = restaurantNameLower || (params.query?.trim().toLowerCase() ?? "");
   const cuisineLower = params.cuisine?.trim().toLowerCase() ?? "";
   const sortBy: SearchSortMode = params.sort_by ?? "relevance";
   const dessertRequested = isDessertQuery(params.query, params.cuisine);
+
+  const matchesRestaurantName = (r: RestaurantRow, target: string): boolean => {
+    if (!target) return false;
+    const idLower = r.id.toLowerCase();
+    const nameLower = r.name.toLowerCase();
+    if (target === idLower || target === nameLower) return true;
+    if (nameLower.includes(target)) return true;
+    if (restaurantNameLower) {
+      return levenshteinDistance(nameLower, target) <= 2;
+    }
+    return false;
+  };
 
   const conditions = [eq(restaurants.city, targetCity)];
   if (params.cuisine?.trim()) {
@@ -395,7 +416,7 @@ export async function searchRestaurants(
 
   if (queryLower) {
     for (const r of allCityRestaurants) {
-      if (!r.isOpen && r.name.toLowerCase().includes(queryLower)) {
+      if (!r.isOpen && matchesRestaurantName(r, queryLower)) {
         const nearby = await findNearbyOpenRestaurants(user, r, 3);
         const altSummary = nearby.restaurants
           .map((a) => `${a.name} (${a.eta_mins}m)`)
@@ -415,12 +436,40 @@ export async function searchRestaurants(
   }
 
   const candidateRestaurants = allCityRestaurants.filter((r) => {
+    if (restaurantNameLower && !matchesRestaurantName(r, restaurantNameLower)) return false;
     if (openOnly && !r.isOpen) return false;
     if (params.min_rating !== undefined && r.rating < params.min_rating) return false;
     return true;
   });
 
   if (candidateRestaurants.length === 0) {
+    let otherCityRestaurantMatches:
+      | Array<{ restaurant_id: string; name: string; city: string; is_open: boolean }>
+      | undefined;
+    if (closedMatches.length === 0 && queryLower) {
+      const otherRows = await db
+        .select()
+        .from(restaurants)
+        .where(
+          and(
+            sql`lower(${restaurants.city}) <> ${targetCity.toLowerCase()}`,
+            or(
+              ilike(restaurants.name, `%${queryLower}%`),
+              eq(sql`lower(${restaurants.id})`, queryLower),
+            ),
+          ),
+        )
+        .limit(5);
+      if (otherRows.length > 0) {
+        otherCityRestaurantMatches = otherRows.map((r) => ({
+          restaurant_id: r.id,
+          name: r.name,
+          city: r.city,
+          is_open: r.isOpen,
+        }));
+      }
+    }
+
     return {
       ok: true,
       data: {
@@ -429,12 +478,17 @@ export async function searchRestaurants(
         restaurants: [],
         recommended_dishes: [],
         total_matches: 0,
+        ...(otherCityRestaurantMatches
+          ? { other_city_restaurant_matches: otherCityRestaurantMatches }
+          : {}),
         closed_matches_surfaced: closedMatches,
       },
       warnings:
         closedMatches.length > 0
           ? ["Matching restaurant(s) are currently closed and cannot take orders."]
-          : undefined,
+          : otherCityRestaurantMatches
+            ? [`Found matching restaurant(s) in another city: ${otherCityRestaurantMatches.map((m) => `${m.name} (${m.city})`).join(", ")}.`]
+            : undefined,
       applied_guardrails: buildAppliedGuardrails(user, effectiveDiet),
     };
   }
@@ -477,6 +531,7 @@ export async function searchRestaurants(
 
   const isExplicitRestaurantQuery = (q: string, r: RestaurantRow): boolean => {
     if (!q) return false;
+    if (restaurantNameLower) return matchesRestaurantName(r, restaurantNameLower);
     const idLower = r.id.toLowerCase();
     const nameLower = r.name.toLowerCase();
     if (q === idLower || q === nameLower) return true;
@@ -629,7 +684,7 @@ export async function searchRestaurants(
   });
 
   const orderableResults =
-    openOnly && !queryLower && results.some((r) => r.safe_matching_dish_count > 0)
+    openOnly && !queryLower && !restaurantNameLower && results.some((r) => r.safe_matching_dish_count > 0)
       ? results.filter((r) => r.safe_matching_dish_count > 0)
       : results;
 
@@ -698,7 +753,33 @@ export async function searchRestaurants(
   }
 
   let availableInOtherCities: string[] | undefined;
-  if (orderableResults.length === 0 && (queryLower || cuisineLower)) {
+  let otherCityRestaurantMatches:
+    | Array<{ restaurant_id: string; name: string; city: string; is_open: boolean }>
+    | undefined;
+  if (orderableResults.length === 0 && closedMatches.length === 0 && queryLower) {
+    const otherRows = await db
+      .select()
+      .from(restaurants)
+      .where(
+        and(
+          sql`lower(${restaurants.city}) <> ${targetCity.toLowerCase()}`,
+          or(
+            ilike(restaurants.name, `%${queryLower}%`),
+            eq(sql`lower(${restaurants.id})`, queryLower),
+          ),
+        ),
+      )
+      .limit(5);
+    if (otherRows.length > 0) {
+      otherCityRestaurantMatches = otherRows.map((r) => ({
+        restaurant_id: r.id,
+        name: r.name,
+        city: r.city,
+        is_open: r.isOpen,
+      }));
+    }
+  }
+  if (orderableResults.length === 0 && !restaurantNameLower && (queryLower || cuisineLower)) {
     const dishTerm = queryLower || cuisineLower;
     const otherCityRows = await db
       .select({ city: restaurants.city })
@@ -737,6 +818,9 @@ export async function searchRestaurants(
         ? { max_eta_mins_requested: params.max_eta_mins }
         : {}),
       ...(availableInOtherCities ? { available_in_other_cities: availableInOtherCities } : {}),
+      ...(otherCityRestaurantMatches
+        ? { other_city_restaurant_matches: otherCityRestaurantMatches }
+        : {}),
       ...(fastestAvailableDishes ? { fastest_available_dishes: fastestAvailableDishes } : {}),
       closed_matches_surfaced: closedMatches,
     },

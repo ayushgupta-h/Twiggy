@@ -8,6 +8,7 @@ import {
 } from "@/src/domain/guardrails";
 import {
   extractOrderCode,
+  extractRequestedRestaurantName,
   getOffTopicRefusalMessage,
   isAffirmativeConfirmation,
   isAmbiguousCravingPrompt,
@@ -488,16 +489,6 @@ function extractCuisineHint(rawText: string): string | undefined {
     if (entry.pattern.test(rawText)) return entry.cuisine;
   }
   return undefined;
-}
-
-function extractRestaurantNameHint(rawText: string): string | undefined {
-  const m = /\bfrom\s+([a-z0-9][a-z0-9\s'-]{2,35}?)(?:,|\.|;|\bwhatever\b|\bplease\b|\bwhat\b|$)/i.exec(
-    rawText,
-  );
-  const candidate = m?.[1]?.trim();
-  if (!candidate || candidate.length < 3) return undefined;
-  if (/^(?:the|my|a|an|here|there)$/i.test(candidate)) return undefined;
-  return candidate;
 }
 
 function extractFoodQueryFromSegment(segment: string): string | undefined {
@@ -1479,7 +1470,7 @@ export async function runDeterministicMcpFallback({
 
   // 7.8 Ambiguous request clarification (M4.3) — ask ONE concise question instead of blind search
   const cuisineHint = hinglish.cuisinePreference ?? extractCuisineHint(normalizedLatestText);
-  const restNameHint = extractRestaurantNameHint(normalizedLatestText);
+  const restNameHint = hinglish.requestedRestaurant ?? extractRequestedRestaurantName(normalizedLatestText);
   if (
     isAmbiguousCravingPrompt(
       normalizedLatestText,
@@ -1493,6 +1484,158 @@ export async function runDeterministicMcpFallback({
       isHi
         ? `Bilkul! **${activeUser.city}** mein aap kis tarah ka khana pasand karenge — **meetha (desserts)**, **teekha/spicy**, **South Indian / North Indian**, ya koi **budget** bataiye?`
         : `I'd love to help! What kind of food are you in the mood for in **${activeUser.city}** (for example, desserts/sweets, spicy, South Indian, North Indian, or a target budget)?`,
+    );
+    writer.write({ type: "finish-step" });
+    return;
+  }
+
+  // 7.9 Named Restaurant Lookup -> search_restaurants(restaurant_name) -> get_menu(restaurant_id)
+  // NEVER silently fall back to unrelated restaurants when a specific restaurant is requested.
+  if (restNameHint) {
+    const searchCity = hinglish.requestedCity ?? activeUser.city;
+    const restSearch = await runTool(writer, mcpTools, "search_restaurants", {
+      city: searchCity,
+      restaurant_name: restNameHint,
+      query: restNameHint,
+      open_only: false,
+      limit: 5,
+    });
+    const foundRests = Array.isArray(restSearch.data?.restaurants)
+      ? (restSearch.data!.restaurants as Array<{
+          restaurant_id?: string;
+          name?: string;
+          is_open?: boolean;
+          open_hours?: string;
+          city?: string;
+        }>)
+      : [];
+    const closedRests = Array.isArray(restSearch.data?.closed_matches_surfaced)
+      ? (restSearch.data!.closed_matches_surfaced as Array<{
+          restaurant_id?: string;
+          name?: string;
+          open_hours?: string;
+          message?: string;
+        }>)
+      : [];
+    const otherCityRests = Array.isArray(restSearch.data?.other_city_restaurant_matches)
+      ? (restSearch.data!.other_city_restaurant_matches as Array<{
+          restaurant_id?: string;
+          name?: string;
+          city?: string;
+          is_open?: boolean;
+        }>)
+      : [];
+
+    const openMatch = foundRests.find((r) => r.is_open !== false && r.restaurant_id);
+    const closedMatch =
+      closedRests[0] ?? foundRests.find((r) => r.is_open === false && r.restaurant_id);
+
+    if (closedMatch && !openMatch) {
+      const cName = String(closedMatch.name ?? restNameHint);
+      const hrs = closedMatch.open_hours ? ` (open hours: ${closedMatch.open_hours})` : "";
+      writeText(
+        writer,
+        isHi
+          ? `Maaf kijiye, **${cName}** abhi **closed** hai${hrs} aur orders accept nahi kar raha hai. Kya aap **${searchCity}** mein koi open alternative dekhna chahenge?`
+          : `Sorry, **${cName}** is currently **closed**${hrs} and cannot accept orders right now. Would you like me to suggest nearby open alternatives in **${searchCity}**?`,
+      );
+      writer.write({ type: "finish-step" });
+      return;
+    }
+
+    if (openMatch && openMatch.restaurant_id) {
+      const budgetCap =
+        hinglish.maxPrice ??
+        (hinglish.usesDefaultBudget ? activeUser.default_budget : undefined);
+      const menuArgs: Record<string, unknown> = {
+        restaurant_id: openMatch.restaurant_id,
+      };
+      if (budgetCap !== undefined) menuArgs.max_price = budgetCap;
+      if (hinglish.minSpice !== undefined) menuArgs.min_spice = hinglish.minSpice;
+      if (hinglish.maxSpice !== undefined) menuArgs.max_spice = hinglish.maxSpice;
+
+      const menuRes = await runTool(writer, mcpTools, "get_menu", menuArgs);
+      const menuRest = (menuRes.data?.restaurant ?? {}) as {
+        name?: string;
+        is_open?: boolean;
+        open_hours?: string;
+        eta_mins?: number;
+      };
+      const rName = String(menuRest.name ?? openMatch.name ?? restNameHint);
+
+      if (menuRest.is_open === false) {
+        const hrs = menuRest.open_hours ? ` (open hours: ${menuRest.open_hours})` : "";
+        writeText(
+          writer,
+          isHi
+            ? `Maaf kijiye, **${rName}** abhi **closed** hai${hrs} aur orders accept nahi kar raha hai. Kya aap open alternatives dekhna chahenge?`
+            : `Sorry, **${rName}** is currently **closed**${hrs} and cannot accept orders right now. Would you like open alternatives in **${searchCity}**?`,
+        );
+        writer.write({ type: "finish-step" });
+        return;
+      }
+
+      const menuDishes = Array.isArray(menuRes.data?.dishes)
+        ? (menuRes.data!.dishes as Array<{
+            dish_id?: string;
+            name?: string;
+            price?: number;
+            rating?: number;
+            spice_level?: number;
+          }>)
+        : [];
+      const filteredUnsafeCount = Number(menuRes.data?.filtered_unsafe_count ?? 0);
+      const budgetTextEn = budgetCap !== undefined ? ` under ₹${budgetCap}` : "";
+      const budgetTextHi = budgetCap !== undefined ? ` ₹${budgetCap} ke andar` : "";
+
+      if (menuDishes.length === 0) {
+        const unsafeNoteEn =
+          filteredUnsafeCount > 0
+            ? ` (${filteredUnsafeCount} dish(es) were blocked by your diet/allergen profile.)`
+            : "";
+        const unsafeNoteHi =
+          filteredUnsafeCount > 0
+            ? ` (${filteredUnsafeCount} dish(es) aapke diet/allergen profile ki wajah se block ki gayi.)`
+            : "";
+        writeText(
+          writer,
+          isHi
+            ? `**${rName}** mein abhi aapke diet, allergen filters aur${budgetTextHi} ke hisaab se koi safe dish match nahi mili.${unsafeNoteHi} Koi aur budget ya dusra restaurant try karein?`
+            : `No safe dishes at **${rName}** currently match your diet, allergen restrictions${budgetTextEn}.${unsafeNoteEn} Would you like to relax your budget or look at another restaurant?`,
+        );
+        writer.write({ type: "finish-step" });
+        return;
+      }
+
+      const topPick = menuDishes[0]!;
+      const shownCount = Math.min(5, menuDishes.length);
+      writeText(
+        writer,
+        isHi
+          ? `**${rName}** mein${budgetTextHi} aapke liye ye **${shownCount} safe dishes** mile hain. Mera top pick hai **${topPick.name}** (₹${topPick.price ?? 0}${menuRest.eta_mins ? `, ~${menuRest.eta_mins} min` : ""}).\n\nKaunsa wala add karoon? Boliye **"number 1 add karo"** ya upar **+ Add** dabayein.`
+          : `Here are the top **${shownCount} safe dishes** from **${rName}**${budgetTextEn}. My top pick is **${topPick.name}** (₹${topPick.price ?? 0}${menuRest.eta_mins ? `, ~${menuRest.eta_mins} min` : ""}).\n\nWhich one would you like to add? Say **"add number 1"** or tap **+ Add** above.`,
+      );
+      writer.write({ type: "finish-step" });
+      return;
+    }
+
+    if (otherCityRests.length > 0) {
+      const other = otherCityRests[0]!;
+      writeText(
+        writer,
+        isHi
+          ? `**${other.name}** aapki active city **${searchCity}** mein nahi hai — yeh **${other.city}** mein located hai. Kya main aapki location **${other.city}** change kar doon?`
+          : `**${other.name}** is not available in **${searchCity}** — it is located in **${other.city}**. Would you like me to switch your city to **${other.city}**?`,
+      );
+      writer.write({ type: "finish-step" });
+      return;
+    }
+
+    writeText(
+      writer,
+      isHi
+        ? `Maaf kijiye, **${searchCity}** mein **${restNameHint}** naam ka koi restaurant nahi mila. Kripya restaurant ka naam check karke dobara bataiye.`
+        : `I couldn't find a restaurant named **${restNameHint}** in **${searchCity}**. Please check the restaurant name and try again.`,
     );
     writer.write({ type: "finish-step" });
     return;

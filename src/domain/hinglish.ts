@@ -22,6 +22,8 @@ export interface HinglishParseResult {
   maxPrice?: number;
   maxEtaMins?: number;
   requestedCity?: string;
+  requestedRestaurant?: string;
+  usesDefaultBudget: boolean;
   isCityChangeIntent: boolean;
   isCheckoutIntent: boolean;
   isCancelOrderIntent: boolean;
@@ -345,6 +347,92 @@ export function extractOrderCode(rawText: string): string | undefined {
   if (!rawText) return undefined;
   const m = /\b(TWG-\d+)\b/i.exec(rawText);
   return m?.[1]?.toUpperCase();
+}
+
+const RESTAURANT_BOUNDARY_RE =
+  /\s+\b(?:in|at|for|under|below|within|with|and|or|aur|ka|ki|ke|mein|me|please|whatever|what|that|which|help|helping|budget|menu|to|deliver|delivery|order)\b/i;
+
+const GENERIC_RESTAURANT_WORDS = new Set([
+  "the", "my", "a", "an", "here", "there", "any", "some", "all", "this", "that",
+  "cart", "my cart", "last order", "my order", "last meal", "history", "nearby",
+  "local", "open", "closed", "veg", "jain", "nonveg", "spicy", "sweet", "dessert",
+  "desserts", "good", "best", "top", "nice", "restaurant", "restaurants", "kitchen",
+  "kitchens", "cafe", "menu", "food", "home", "you", "me", "us",
+]);
+
+function cleanRestaurantCandidate(raw?: string | null): string | undefined {
+  if (!raw) return undefined;
+  let cleaned = raw
+    .replace(/^(?:the|my|a|an)\s+/i, "")
+    .replace(/[,.;:!?'"`]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const boundaryIdx = cleaned.search(RESTAURANT_BOUNDARY_RE);
+  if (boundaryIdx > 0) {
+    cleaned = cleaned.slice(0, boundaryIdx).trim();
+  }
+  cleaned = cleaned.replace(/\s+(?:restaurant|kitchen|ka|ki|ke|menu)$/i, "").trim();
+  if (!cleaned || cleaned.length < 3 || cleaned.length > 48) return undefined;
+  if (GENERIC_RESTAURANT_WORDS.has(cleaned.toLowerCase())) return undefined;
+  if (toSupportedCity(cleaned)) return undefined;
+  // Reject dish-only modifiers like "veg" / "spicy" / "biryani" when there's no restaurant noun or number
+  if (
+    !/\d/.test(cleaned) &&
+    !/\b(?:cafe|hub|house|express|kitchen|darbar|point|co|junction|palace|bistro|corner|dhaba|rasoi|bhavan|tiffin|oven|grill|dragon|urban|royal|spice|masala|sweet|tandoor|wok|table|garden|lounge|bakery|bakers|sweets|plaza|court|inn)\b/i.test(
+      cleaned,
+    ) &&
+    !/^R\d{3}$/i.test(cleaned)
+  ) {
+    return undefined;
+  }
+  return cleaned;
+}
+
+/**
+ * Extracts a specifically named restaurant (or dataset ID like R103) from
+ * English or Hinglish queries such as:
+ * - "Show me top safe dishes from Green Cafe 103 in Bengaluru..."
+ * - "Green Cafe 103 ka menu dikhao"
+ * - "dishes at Spice Junction 13"
+ * - "show menu of Grill Co 43"
+ */
+export function extractRequestedRestaurantName(rawText: string): string | undefined {
+  if (!rawText || !rawText.trim()) return undefined;
+  const text = normalizeDevanagariToHinglish(normalizeVoiceTranscript(rawText))
+    .replace(/\s+/g, " ")
+    .trim();
+
+  // Explicit dataset ID (e.g. R103, R013)
+  const idMatch = /\b(R\d{3})\b/i.exec(text);
+  if (idMatch?.[1]) return idMatch[1].toUpperCase();
+
+  const patterns: RegExp[] = [
+    // "<Restaurant> ka/ki/ke menu"
+    /([A-Za-z0-9][A-Za-z0-9\s&'.-]{2,42}?)\s+(?:ka|ki|ke)\s+menu\b/i,
+    // "show menu of/for/from/at <Restaurant>" or "menu of/for/from/at <Restaurant>"
+    /\bmenu\s+(?:of|for|from|at)\s+([A-Za-z0-9][A-Za-z0-9\s&'.-]{2,42}?)(?=[,.;!?]|$|\s+\b(?:in|under|below|within|for|with|and|please|help)\b)/i,
+    // "dishes/items/options from/at/of <Restaurant>"
+    /\b(?:dishes|items|options|food|meals|specials|top\s+(?:safe\s+)?dishes)\s+(?:from|at|of|in)\s+([A-Za-z0-9][A-Za-z0-9\s&'.-]{2,42}?)(?=[,.;!?]|$|\s+\b(?:in|under|below|within|for|with|and|please|help)\b)/i,
+    // Generic "from <Restaurant>"
+    /\bfrom\s+([A-Za-z0-9][A-Za-z0-9\s&'.-]{2,42}?)(?=[,.;!?]|$|\s+\b(?:in|under|below|within|for|with|and|or|to|please|whatever|what|help)\b)/i,
+    // "<Restaurant> menu"
+    /^([A-Za-z0-9][A-Za-z0-9\s&'.-]{2,42}?)\s+menu\b/i,
+  ];
+
+  for (const pattern of patterns) {
+    const m = pattern.exec(text);
+    const rawCandidate = m?.[1];
+    if (!rawCandidate) continue;
+    // Strip leading conversational filler before restaurant name in "<Restaurant> ka menu"
+    const trimmedFiller = rawCandidate
+      .replace(/^(?:.*?\b(?:show|open|view|check|get|give|see|dikhao|batao)\s+(?:me\s+)?(?:the\s+)?)/i, "")
+      .replace(/^(?:(?:show|get|give|me|the|a|an|mujhe)\s+)+/i, "")
+      .trim();
+    const cleaned = cleanRestaurantCandidate(trimmedFiller) ?? cleanRestaurantCandidate(rawCandidate);
+    if (cleaned) return cleaned;
+  }
+
+  return undefined;
 }
 
 export function isVoiceStopCommand(rawText: string): boolean {
@@ -747,6 +835,20 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
       /\bmera\s+order\s+(?:dikhao|dikha|batao|bata|dekhna|check|show|view)\b/i.test(text) ||
       new RegExp(`^(?:my\\s+|mera\\s+)?${cartNoun}$`, "i").test(text.trim()));
 
+  const usesDefaultBudget =
+    /\b(?:under|within|below|in)\s+(?:my|mere|apne)\s+budget\b|\b(?:mere|apne)\s+budget\s+(?:mein|me|ke\s+andar)\b/i.test(
+      text,
+    );
+  const requestedRestaurant =
+    !isCityChangeIntent &&
+    !isCancelOrderIntent &&
+    !isViewCartIntent &&
+    !isCheckoutIntent
+      ? extractRequestedRestaurantName(rawText)
+      : undefined;
+
+  if (usesDefaultBudget) hints.push("uses_default_budget=true");
+  if (requestedRestaurant) hints.push(`restaurant_name=${requestedRestaurant}`);
   if (isCancelOrderIntent) hints.push("cancel_order_intent=true");
   if (isCheckoutIntent) hints.push("checkout_preview_intent=true");
   if (isConfirmation) hints.push("user_confirmation_intent=true");
@@ -778,6 +880,8 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     maxPrice,
     maxEtaMins,
     requestedCity,
+    requestedRestaurant,
+    usesDefaultBudget,
     isCityChangeIntent,
     isCheckoutIntent,
     isCancelOrderIntent,
@@ -812,6 +916,7 @@ export function isAmbiguousCravingPrompt(
     parsed.spicePreference !== undefined ||
     parsed.diet !== undefined ||
     parsed.requestedCity !== undefined ||
+    parsed.requestedRestaurant !== undefined ||
     parsed.quantityOverride !== undefined ||
     parsed.isCheckoutIntent ||
     parsed.isConfirmation ||
