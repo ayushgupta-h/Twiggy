@@ -52,6 +52,33 @@ const authedHandler = withMcpAuth(
   },
 );
 
-export const GET = authedHandler;
-export const POST = authedHandler;
-export const DELETE = authedHandler;
+const MCP_CORS_HEADERS: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+  "Access-Control-Allow-Headers":
+    "Content-Type, Authorization, Accept, Mcp-Session-Id, Last-Event-ID",
+  "Access-Control-Expose-Headers": "Mcp-Session-Id",
+};
+
+function withCors(handler: (req: Request) => Promise<Response>) {
+  return async (req: Request): Promise<Response> => {
+    const res = await handler(req);
+    const headers = new Headers(res.headers);
+    for (const [k, v] of Object.entries(MCP_CORS_HEADERS)) {
+      headers.set(k, v);
+    }
+    return new Response(res.body, {
+      status: res.status,
+      statusText: res.statusText,
+      headers,
+    });
+  };
+}
+
+export const GET = withCors(authedHandler);
+export const POST = withCors(authedHandler);
+export const DELETE = withCors(authedHandler);
+
+export function OPTIONS(): Response {
+  return new Response(null, { status: 204, headers: MCP_CORS_HEADERS });
+}

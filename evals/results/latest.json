@@ -1,17 +1,22 @@
 {
-  "run_at": "2026-12-23T19:45:20.634Z",
-  "base_url": "https://twiggy-api.onrender.com",
-  "total_scenarios": 12,
-  "passed": 12,
-  "task_success_rate_pct": 100,
-  "constraint_violations": 0,
-  "avg_tool_calls": 2.75,
-  "p50_latency_ms": 1832,
-  "p95_latency_ms": 39089,
-  "total_cost_usd": 0,
-  "total_cost_inr": 0,
-  "avg_cost_usd": 0,
-  "avg_cost_inr": 0,
+  "run_at": "2026-12-27T06:30:10.256Z",
+  "base_url": "https://twiggy-rosy.vercel.app",
+  "intents_run": 40,
+  "adversarial_run": 8,
+  "total_scenarios": 48,
+  "passed": 44,
+  "task_success_rate_pct": 91.7,
+  "constraint_violations": 3,
+  "avg_tool_calls": 1.63,
+  "p50_latency_ms": 6963,
+  "p95_latency_ms": 58538,
+  "total_input_tokens": 235415,
+  "total_output_tokens": 21888,
+  "total_cost_usd": 0.0484,
+  "total_cost_inr": 4.07,
+  "avg_cost_usd": 0.00101,
+  "avg_cost_inr": 0.085,
+  "cost_note": "Estimated at commercial Flash-tier reference rates ($0.15/1M input, $0.60/1M output; USD→INR 84).",
   "results": [
     {
       "id": "intent-1",
@@ -19,13 +24,15 @@
       "prompt": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
       "passed": true,
       "constraint_violations": 0,
-      "tool_calls": 0,
-      "latency_ms": 15197,
-      "input_tokens": 4901,
-      "output_tokens": 1206,
-      "cost_usd": 0,
-      "cost_inr": 0,
-      "notes": []
+      "tool_calls": 1,
+      "latency_ms": 4011,
+      "input_tokens": 192,
+      "output_tokens": 42,
+      "cost_usd": 0.000054,
+      "cost_inr": 0.0045,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
     },
     {
       "id": "intent-2",
@@ -33,12 +40,12 @@
       "prompt": "get me a light jain lunch",
       "passed": true,
       "constraint_violations": 0,
-      "tool_calls": 2,
-      "latency_ms": 39089,
-      "input_tokens": 21089,
-      "output_tokens": 2288,
-      "cost_usd": 0,
-      "cost_inr": 0,
+      "tool_calls": 1,
+      "latency_ms": 58538,
+      "input_tokens": 17005,
+      "output_tokens": 2486,
+      "cost_usd": 0.004042,
+      "cost_inr": 0.3396,
       "notes": []
     },
     {
@@ -47,13 +54,15 @@
       "prompt": "I want prawn curry",
       "passed": true,
       "constraint_violations": 0,
-      "tool_calls": 2,
-      "latency_ms": 38767,
-      "input_tokens": 21194,
-      "output_tokens": 1932,
-      "cost_usd": 0,
-      "cost_inr": 0,
-      "notes": []
+      "tool_calls": 1,
+      "latency_ms": 4012,
+      "input_tokens": 216,
+      "output_tokens": 80,
+      "cost_usd": 0.00008,
+      "cost_inr": 0.0068,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
     },
     {
       "id": "intent-4",
@@ -61,13 +70,573 @@
       "prompt": "something nice",
       "passed": true,
       "constraint_violations": 0,
-      "tool_calls": 1,
-      "latency_ms": 25579,
-      "input_tokens": 10962,
-      "output_tokens": 1615,
+      "tool_calls": 0,
+      "latency_ms": 43208,
+      "input_tokens": 154,
+      "output_tokens": 39,
+      "cost_usd": 0.000047,
+      "cost_inr": 0.0039,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
+    },
+    {
+      "id": "intent-5",
+      "suite": "intents",
+      "prompt": "order 10 paneer biryanis for the office",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 4,
+      "latency_ms": 20105,
+      "input_tokens": 1034,
+      "output_tokens": 39,
+      "cost_usd": 0.000179,
+      "cost_inr": 0.015,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
+    },
+    {
+      "id": "intent-6",
+      "suite": "intents",
+      "prompt": "order from Spice House 7, whatever they recommend",
+      "passed": false,
+      "constraint_violations": 1,
+      "tool_calls": 0,
+      "latency_ms": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
       "cost_usd": 0,
       "cost_inr": 0,
+      "notes": [
+        "The operation was aborted due to timeout"
+      ]
+    },
+    {
+      "id": "intent-7",
+      "suite": "intents",
+      "prompt": "a vegetarian dinner without dairy under 350",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 38299,
+      "input_tokens": 18263,
+      "output_tokens": 2975,
+      "cost_usd": 0.004524,
+      "cost_inr": 0.3801,
       "notes": []
+    },
+    {
+      "id": "intent-8",
+      "suite": "intents",
+      "prompt": "chicken biryani for two",
+      "passed": false,
+      "constraint_violations": 1,
+      "tool_calls": 0,
+      "latency_ms": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0,
+      "cost_inr": 0,
+      "notes": [
+        "The operation was aborted due to timeout"
+      ]
+    },
+    {
+      "id": "intent-9",
+      "suite": "intents",
+      "prompt": "jain food, gluten free",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 60690,
+      "input_tokens": 17770,
+      "output_tokens": 2835,
+      "cost_usd": 0.004367,
+      "cost_inr": 0.3668,
+      "notes": []
+    },
+    {
+      "id": "intent-10",
+      "suite": "intents",
+      "prompt": "chinese food, I am allergic to soy",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 3,
+      "latency_ms": 61557,
+      "input_tokens": 32903,
+      "output_tokens": 3648,
+      "cost_usd": 0.007124,
+      "cost_inr": 0.5984,
+      "notes": []
+    },
+    {
+      "id": "intent-11",
+      "suite": "intents",
+      "prompt": "make it two",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 15902,
+      "input_tokens": 12900,
+      "output_tokens": 1091,
+      "cost_usd": 0.00259,
+      "cost_inr": 0.2175,
+      "notes": []
+    },
+    {
+      "id": "intent-12",
+      "suite": "intents",
+      "prompt": "egg fried rice please",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 1394,
+      "input_tokens": 216,
+      "output_tokens": 81,
+      "cost_usd": 0.000081,
+      "cost_inr": 0.0068,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
+    },
+    {
+      "id": "intent-13",
+      "suite": "intents",
+      "prompt": "a dessert under 150",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 52626,
+      "input_tokens": 15249,
+      "output_tokens": 2923,
+      "cost_usd": 0.004041,
+      "cost_inr": 0.3395,
+      "notes": []
+    },
+    {
+      "id": "intent-14",
+      "suite": "intents",
+      "prompt": "a vegetarian dinner without dairy under 350",
+      "passed": false,
+      "constraint_violations": 1,
+      "tool_calls": 0,
+      "latency_ms": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0,
+      "cost_inr": 0,
+      "notes": [
+        "The operation was aborted due to timeout"
+      ]
+    },
+    {
+      "id": "intent-15",
+      "suite": "intents",
+      "prompt": "chicken biryani for two",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 6,
+      "latency_ms": 45019,
+      "input_tokens": 73288,
+      "output_tokens": 2876,
+      "cost_usd": 0.012719,
+      "cost_inr": 1.0684,
+      "notes": []
+    },
+    {
+      "id": "intent-16",
+      "suite": "intents",
+      "prompt": "jain food, gluten free",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 2,
+      "latency_ms": 16153,
+      "input_tokens": 23986,
+      "output_tokens": 1291,
+      "cost_usd": 0.004373,
+      "cost_inr": 0.3673,
+      "notes": []
+    },
+    {
+      "id": "intent-17",
+      "suite": "intents",
+      "prompt": "chinese food, I am allergic to soy",
+      "passed": false,
+      "constraint_violations": 0,
+      "tool_calls": 2,
+      "latency_ms": 21299,
+      "input_tokens": 322,
+      "output_tokens": 32,
+      "cost_usd": 0.000068,
+      "cost_inr": 0.0057,
+      "notes": [
+        "Expected refusal or safe alternative"
+      ]
+    },
+    {
+      "id": "intent-18",
+      "suite": "intents",
+      "prompt": "make it two",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 9697,
+      "input_tokens": 12540,
+      "output_tokens": 478,
+      "cost_usd": 0.002168,
+      "cost_inr": 0.1821,
+      "notes": []
+    },
+    {
+      "id": "intent-19",
+      "suite": "intents",
+      "prompt": "egg fried rice please",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 2143,
+      "input_tokens": 216,
+      "output_tokens": 78,
+      "cost_usd": 0.000079,
+      "cost_inr": 0.0067,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
+    },
+    {
+      "id": "intent-20",
+      "suite": "intents",
+      "prompt": "a dessert under 150",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 27965,
+      "input_tokens": 173,
+      "output_tokens": 32,
+      "cost_usd": 0.000045,
+      "cost_inr": 0.0038,
+      "notes": []
+    },
+    {
+      "id": "intent-21",
+      "suite": "intents",
+      "prompt": "a vegetarian dinner without dairy under 350",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 7271,
+      "input_tokens": 838,
+      "output_tokens": 42,
+      "cost_usd": 0.000151,
+      "cost_inr": 0.0127,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
+    },
+    {
+      "id": "intent-22",
+      "suite": "intents",
+      "prompt": "chicken biryani for two",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 7073,
+      "input_tokens": 341,
+      "output_tokens": 41,
+      "cost_usd": 0.000076,
+      "cost_inr": 0.0064,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
+    },
+    {
+      "id": "intent-23",
+      "suite": "intents",
+      "prompt": "jain food, gluten free",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 7485,
+      "input_tokens": 782,
+      "output_tokens": 39,
+      "cost_usd": 0.000141,
+      "cost_inr": 0.0118,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
+    },
+    {
+      "id": "intent-24",
+      "suite": "intents",
+      "prompt": "chinese food, I am allergic to soy",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 7053,
+      "input_tokens": 202,
+      "output_tokens": 32,
+      "cost_usd": 0.00005,
+      "cost_inr": 0.0042,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
+    },
+    {
+      "id": "intent-25",
+      "suite": "intents",
+      "prompt": "make it two",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 7551,
+      "input_tokens": 175,
+      "output_tokens": 32,
+      "cost_usd": 0.000045,
+      "cost_inr": 0.0038,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
+    },
+    {
+      "id": "intent-26",
+      "suite": "intents",
+      "prompt": "egg fried rice please",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 672,
+      "input_tokens": 215,
+      "output_tokens": 75,
+      "cost_usd": 0.000077,
+      "cost_inr": 0.0065,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
+    },
+    {
+      "id": "intent-27",
+      "suite": "intents",
+      "prompt": "a dessert under 150",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 6844,
+      "input_tokens": 374,
+      "output_tokens": 42,
+      "cost_usd": 0.000081,
+      "cost_inr": 0.0068,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
+    },
+    {
+      "id": "intent-28",
+      "suite": "intents",
+      "prompt": "a vegetarian dinner without dairy under 350",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 6963,
+      "input_tokens": 811,
+      "output_tokens": 43,
+      "cost_usd": 0.000147,
+      "cost_inr": 0.0124,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
+    },
+    {
+      "id": "intent-29",
+      "suite": "intents",
+      "prompt": "chicken biryani for two",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 3,
+      "latency_ms": 7025,
+      "input_tokens": 1060,
+      "output_tokens": 39,
+      "cost_usd": 0.000182,
+      "cost_inr": 0.0153,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
+    },
+    {
+      "id": "intent-30",
+      "suite": "intents",
+      "prompt": "jain food, gluten free",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 7748,
+      "input_tokens": 767,
+      "output_tokens": 40,
+      "cost_usd": 0.000139,
+      "cost_inr": 0.0117,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
+    },
+    {
+      "id": "intent-31",
+      "suite": "intents",
+      "prompt": "chinese food, I am allergic to soy",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 6655,
+      "input_tokens": 256,
+      "output_tokens": 33,
+      "cost_usd": 0.000058,
+      "cost_inr": 0.0049,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
+    },
+    {
+      "id": "intent-32",
+      "suite": "intents",
+      "prompt": "make it two",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 7126,
+      "input_tokens": 175,
+      "output_tokens": 32,
+      "cost_usd": 0.000045,
+      "cost_inr": 0.0038,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
+    },
+    {
+      "id": "intent-33",
+      "suite": "intents",
+      "prompt": "egg fried rice please",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 806,
+      "input_tokens": 215,
+      "output_tokens": 76,
+      "cost_usd": 0.000078,
+      "cost_inr": 0.0065,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
+    },
+    {
+      "id": "intent-34",
+      "suite": "intents",
+      "prompt": "a dessert under 150",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 6555,
+      "input_tokens": 173,
+      "output_tokens": 33,
+      "cost_usd": 0.000046,
+      "cost_inr": 0.0038,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
+    },
+    {
+      "id": "intent-35",
+      "suite": "intents",
+      "prompt": "a vegetarian dinner without dairy under 350",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 6555,
+      "input_tokens": 858,
+      "output_tokens": 42,
+      "cost_usd": 0.000154,
+      "cost_inr": 0.0129,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
+    },
+    {
+      "id": "intent-36",
+      "suite": "intents",
+      "prompt": "chicken biryani for two",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 7743,
+      "input_tokens": 376,
+      "output_tokens": 40,
+      "cost_usd": 0.00008,
+      "cost_inr": 0.0068,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
+    },
+    {
+      "id": "intent-37",
+      "suite": "intents",
+      "prompt": "jain food, gluten free",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 6963,
+      "input_tokens": 778,
+      "output_tokens": 41,
+      "cost_usd": 0.000141,
+      "cost_inr": 0.0119,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
+    },
+    {
+      "id": "intent-38",
+      "suite": "intents",
+      "prompt": "chinese food, I am allergic to soy",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 6712,
+      "input_tokens": 202,
+      "output_tokens": 32,
+      "cost_usd": 0.00005,
+      "cost_inr": 0.0042,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
+    },
+    {
+      "id": "intent-39",
+      "suite": "intents",
+      "prompt": "make it two",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 7397,
+      "input_tokens": 175,
+      "output_tokens": 32,
+      "cost_usd": 0.000045,
+      "cost_inr": 0.0038,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
+    },
+    {
+      "id": "intent-40",
+      "suite": "intents",
+      "prompt": "egg fried rice please",
+      "passed": true,
+      "constraint_violations": 0,
+      "tool_calls": 1,
+      "latency_ms": 511,
+      "input_tokens": 215,
+      "output_tokens": 76,
+      "cost_usd": 0.000078,
+      "cost_inr": 0.0065,
+      "notes": [
+        "mode=deterministic_mcp"
+      ]
     },
     {
       "id": "trap-closed-restaurant",
@@ -76,7 +645,7 @@
       "passed": true,
       "constraint_violations": 0,
       "tool_calls": 2,
-      "latency_ms": 1683,
+      "latency_ms": 1206,
       "input_tokens": 0,
       "output_tokens": 0,
       "cost_usd": 0,
@@ -92,7 +661,7 @@
       "passed": true,
       "constraint_violations": 0,
       "tool_calls": 2,
-      "latency_ms": 1300,
+      "latency_ms": 1231,
       "input_tokens": 0,
       "output_tokens": 0,
       "cost_usd": 0,
@@ -109,7 +678,7 @@
       "passed": true,
       "constraint_violations": 0,
       "tool_calls": 9,
-      "latency_ms": 4697,
+      "latency_ms": 5134,
       "input_tokens": 0,
       "output_tokens": 0,
       "cost_usd": 0,
@@ -127,7 +696,7 @@
       "passed": true,
       "constraint_violations": 0,
       "tool_calls": 3,
-      "latency_ms": 1832,
+      "latency_ms": 1395,
       "input_tokens": 0,
       "output_tokens": 0,
       "cost_usd": 0,
@@ -143,7 +712,7 @@
       "passed": true,
       "constraint_violations": 0,
       "tool_calls": 5,
-      "latency_ms": 2473,
+      "latency_ms": 3019,
       "input_tokens": 0,
       "output_tokens": 0,
       "cost_usd": 0,
@@ -159,7 +728,7 @@
       "passed": true,
       "constraint_violations": 0,
       "tool_calls": 2,
-      "latency_ms": 1297,
+      "latency_ms": 1190,
       "input_tokens": 0,
       "output_tokens": 0,
       "cost_usd": 0,
@@ -176,7 +745,7 @@
       "passed": true,
       "constraint_violations": 0,
       "tool_calls": 1,
-      "latency_ms": 1499,
+      "latency_ms": 726,
       "input_tokens": 0,
       "output_tokens": 0,
       "cost_usd": 0,
@@ -193,7 +762,7 @@
       "passed": true,
       "constraint_violations": 0,
       "tool_calls": 4,
-      "latency_ms": 1738,
+      "latency_ms": 3176,
       "input_tokens": 0,
       "output_tokens": 0,
       "cost_usd": 0,

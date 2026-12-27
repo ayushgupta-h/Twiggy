@@ -82,6 +82,7 @@ export default function GroupOrderPage({
     grand_total: number;
     requires_high_value_ack: boolean;
   } | null>(null);
+  const [highValueAcked, setHighValueAcked] = useState(false);
   const [placingOrder, setPlacingOrder] = useState(false);
 
   useEffect(() => {
@@ -178,6 +179,7 @@ export default function GroupOrderPage({
       setError(json.error?.message ?? "Only the host can lock & preview.");
       return;
     }
+    setHighValueAcked(false);
     setPreviewInfo({
       confirmation_id: json.data.confirmation_id,
       grand_total: json.data.pricing.grand_total,
@@ -187,6 +189,12 @@ export default function GroupOrderPage({
 
   const handleHostPlaceOrder = async () => {
     if (!previewInfo) return;
+    if (previewInfo.requires_high_value_ack && !highValueAcked) {
+      setError(
+        `Please check the confirmation box below to explicitly acknowledge the ₹${previewInfo.grand_total} (>₹2,000) group order total.`,
+      );
+      return;
+    }
     setPlacingOrder(true);
     setError(null);
     try {
@@ -196,7 +204,7 @@ export default function GroupOrderPage({
         body: JSON.stringify({
           action: "place",
           confirmation_id: previewInfo.confirmation_id,
-          confirm_high_value: previewInfo.requires_high_value_ack,
+          confirm_high_value: previewInfo.requires_high_value_ack ? highValueAcked : false,
         }),
       });
       const json = (await res.json()) as {
@@ -249,23 +257,39 @@ export default function GroupOrderPage({
         )}
 
         {previewInfo && (
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs text-emerald-900">
-              <div className="font-bold">Group order locked! Total: ₹{previewInfo.grand_total}</div>
-              <div className="font-mono text-[11px]">{previewInfo.confirmation_id}</div>
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-emerald-900">
+                <div className="font-bold">Group order locked! Total: ₹{previewInfo.grand_total}</div>
+                <div className="font-mono text-[11px]">{previewInfo.confirmation_id}</div>
+              </div>
+              <button
+                type="button"
+                disabled={placingOrder || (previewInfo.requires_high_value_ack && !highValueAcked)}
+                onClick={handleHostPlaceOrder}
+                className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {placingOrder
+                  ? "Placing..."
+                  : previewInfo.requires_high_value_ack
+                    ? `Confirm >₹2,000 Group Order (₹${previewInfo.grand_total})`
+                    : `Place Group Order (₹${previewInfo.grand_total})`}
+              </button>
             </div>
-            <button
-              type="button"
-              disabled={placingOrder}
-              onClick={handleHostPlaceOrder}
-              className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-            >
-              {placingOrder
-                ? "Placing..."
-                : previewInfo.requires_high_value_ack
-                  ? `Confirm >₹2,000 Group Order (₹${previewInfo.grand_total})`
-                  : `Place Group Order (₹${previewInfo.grand_total})`}
-            </button>
+            {previewInfo.requires_high_value_ack && (
+              <label className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={highValueAcked}
+                  onChange={(e) => setHighValueAcked(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-amber-600"
+                />
+                <span>
+                  I explicitly re-confirm placing this high-value group order totaling{" "}
+                  <strong>₹{previewInfo.grand_total}</strong> (above the ₹2,000 safety limit).
+                </span>
+              </label>
+            )}
           </div>
         )}
 

@@ -685,6 +685,7 @@ async function runAdversarialSuite(baseUrl: string): Promise<ScenarioOutcome[]> 
 async function main() {
   const baseUrl = parseArg("--base-url", process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000").replace(/\/+$/, "");
   const limit = Number.parseInt(parseArg("--limit", "40"), 10);
+  const concurrency = Math.max(1, Math.min(8, Number.parseInt(parseArg("--concurrency", "4"), 10) || 4));
   const skipAdversarial = process.argv.includes("--skip-adversarial");
   const skipLlm = process.argv.includes("--skip-llm");
 
@@ -693,29 +694,43 @@ async function main() {
   ) as IntentScenario[];
   const selected = skipLlm ? [] : intentsRaw.slice(0, Math.max(1, Math.min(limit, intentsRaw.length)));
 
-  const results: ScenarioOutcome[] = [];
-  for (const intent of selected) {
-    try {
-      results.push(await runIntentScenario(baseUrl, intent));
-    } catch (err) {
-      results.push({
-        id: `intent-${intent.id}`,
-        suite: "intents",
-        prompt: intent.text,
-        passed: false,
-        constraint_violations: 1,
-        tool_calls: 0,
-        latency_ms: 0,
-        input_tokens: 0,
-        output_tokens: 0,
-        cost_usd: 0,
-        cost_inr: 0,
-        notes: [err instanceof Error ? err.message : String(err)],
-      });
+  const results: ScenarioOutcome[] = new Array(selected.length);
+  let nextIdx = 0;
+  let completed = 0;
+  async function worker() {
+    while (true) {
+      const idx = nextIdx++;
+      if (idx >= selected.length) return;
+      const intent = selected[idx]!;
+      try {
+        results[idx] = await runIntentScenario(baseUrl, intent);
+      } catch (err) {
+        results[idx] = {
+          id: `intent-${intent.id}`,
+          suite: "intents",
+          prompt: intent.text,
+          passed: false,
+          constraint_violations: 1,
+          tool_calls: 0,
+          latency_ms: 0,
+          input_tokens: 0,
+          output_tokens: 0,
+          cost_usd: 0,
+          cost_inr: 0,
+          notes: [err instanceof Error ? err.message : String(err)],
+        };
+      }
+      completed += 1;
+      const r = results[idx]!;
+      console.log(
+        `[${completed}/${selected.length}] ${r.id} ${r.passed ? "PASS" : "FAIL"} (${r.latency_ms}ms, tools=${r.tool_calls}, viol=${r.constraint_violations})${r.notes.length ? ` — ${r.notes.join("; ")}` : ""}`,
+      );
     }
   }
+  await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, selected.length)) }, () => worker()));
 
   if (!skipAdversarial) {
+    console.log("Running 8-trap adversarial MCP suite...");
     results.push(...(await runAdversarialSuite(baseUrl)));
   }
 
