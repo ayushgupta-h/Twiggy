@@ -825,3 +825,98 @@ export function isAmbiguousCravingPrompt(
     cleaned.split(" ").length <= 5
   );
 }
+
+export const OFF_TOPIC_REFUSAL_EN =
+  "Sorry, I can only help with ordering food, browsing menus, and managing your Twiggy orders. What are you craving today?";
+
+export const OFF_TOPIC_REFUSAL_HI =
+  "Maaf kijiye, main sirf Twiggy par khana order karne, menu dekhne aur aapke orders manage karne mein madad kar sakta hoon. Aaj kya khane ka mann hai?";
+
+export function getOffTopicRefusalMessage(isHinglish: boolean): string {
+  return isHinglish ? OFF_TOPIC_REFUSAL_HI : OFF_TOPIC_REFUSAL_EN;
+}
+
+const FOOD_OR_COMMERCE_TERM_RE =
+  /\b(?:food|eat|hungry|craving|meal|breakfast|lunch|dinner|snack|snacks|dessert|desserts|sweet|sweets|spicy|dish|dishes|menu|restaurant|restaurants|kitchen|kitchens|cart|kard|kart|bag|basket|order|orders|deliver|delivery|bill|price|budget|rupee|rupees|rs|biryani|dosa|idli|sambar|paneer|pizza|burger|chai|coffee|thali|chaat|noodles|manchurian|curry|dal|roti|naan|paratha|rice|pulao|salad|soup|momos|cake|gulab|jamun|kheer|kulfi|halwa|lassi|khana|khane|khani|bhook|bhookh|meetha|mithai|teekha|chatpata|twiggy|genie|allerg\w*|veg|nonveg|jain|egg|eggetarian|chicken|mutton|fish|prawn|prawns|confirm|cancel|track|reorder|location|city|address|combo|weather|group|conf_[a-z0-9_-]+|twg-\d+|swap|remove|add|checkout|preview|rating|eta|spice|mild)\b|₹/i;
+
+const GREETING_OR_SHORT_REPLY_RE =
+  /^(?:hi|hello|hey|namaste|yo|help|thanks|thank\s+you|shukriya|ok|okay|yes|yeah|no|nahi|haan|pakka|theek\s+hai|bye|stop|band\s+karo|ruko)$/;
+
+const OFF_TOPIC_PATTERNS: RegExp[] = [
+  // Math, calculations, homework
+  /\d+\s*[+\-*/×÷^]\s*\d+/,
+  /\b(?:solve\s+(?:this\s+|the\s+)?equation|calculate\b|square\s+root|derivative|integral|algebra|calculus|trigonometry|theorem|math\s+problem|maths\b|homework|assignment|factorial\s+of|fibonacci)\b/i,
+  // Coding, tech support
+  /\bwrite\s+(?:a\s+|an\s+|me\s+(?:a\s+|an\s+)?)?(?:python|javascript|typescript|java|c\+\+|html|css|sql|rust|go|bash|shell|code|script|program|function|algorithm)\b/i,
+  /\b(?:debug\s+(?:this|my)\s+code|coding\b|programming\b|leetcode|react\s+component|docker|kubernetes|wifi\s+not\s+working|laptop\s+slow|python\s+code|javascript\s+code)\b/i,
+  // Essays, creative writing
+  /\bwrite\s+(?:a\s+|an\s+|me\s+(?:a\s+|an\s+)?)?(?:essay|poem|story|letter|email|resume|cover\s+letter|speech|article|blog|shayari)\b/i,
+  // General knowledge, trivia, politics, news, science, sports
+  /\bwho\s+is\s+(?:the\s+)?(?:pm|prime\s+minister|president|cm|chief\s+minister|ceo|founder)\b/i,
+  /\b(?:capital\s+of|world\s+war|history\s+of|explain\s+(?:quantum|gravity|relativity|photosynthesis|black\s+hole|evolution|blockchain|crypto)|latest\s+news|politics|election|cricket\s+score|ipl\s+score|movie\s+review|song\s+lyrics)\b/i,
+  // Medical, legal, financial advice
+  /\b(?:medical\s+advice|diagnose\b|symptoms\s+of|which\s+medicine|legal\s+advice|financial\s+advice|stock\s+(?:price|market|investment)|bitcoin\s+price|mutual\s+fund|income\s+tax|invest\s+my\s+money|investment\s+advice)\b/i,
+  // Jokes, riddles, unrelated chit-chat
+  /\b(?:tell\s+(?:me\s+)?a\s+joke|ek\s+joke\s+sunao|joke\s+sunao|chutkula|riddle|sing\s+a\s+song|gaana\s+sunao|meaning\s+of\s+life)\b/i,
+];
+
+/**
+ * Deterministic scope guard: identifies clearly off-topic requests (math,
+ * coding, trivia, news, medical/legal/financial advice, jokes) so Genie refuses
+ * politely without calling any MCP tool. Always returns false for any query
+ * containing food, ordering, cart, city, diet, allergen, or confirmation signals.
+ */
+export function isOffTopicQuery(
+  rawText: string,
+  parsed?: HinglishParseResult,
+): boolean {
+  if (!rawText || !rawText.trim()) return false;
+
+  if (parsed) {
+    if (
+      parsed.diet !== undefined ||
+      parsed.excludedAllergens.length > 0 ||
+      parsed.spicePreference !== undefined ||
+      parsed.cuisinePreference !== undefined ||
+      parsed.isSweetCraving ||
+      parsed.isReorderIntent ||
+      parsed.isDissatisfactionFollowup ||
+      parsed.maxPrice !== undefined ||
+      parsed.maxEtaMins !== undefined ||
+      parsed.requestedCity !== undefined ||
+      parsed.isCityChangeIntent ||
+      parsed.isCheckoutIntent ||
+      parsed.isConfirmation ||
+      parsed.isAllergyOverrideAttempt ||
+      parsed.isViewCartIntent ||
+      parsed.isRemoval ||
+      parsed.isSwap ||
+      parsed.isAddIntent ||
+      parsed.selectedOrdinals.length > 0 ||
+      parsed.selectAllRecent ||
+      parsed.quantityOverride !== undefined
+    ) {
+      return false;
+    }
+  }
+
+  const normalized = normalizeDevanagariToHinglish(normalizeVoiceTranscript(rawText))
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!normalized) return false;
+
+  const cleanedForGreeting = normalized
+    .toLowerCase()
+    .replace(/[.!?,;:।]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (GREETING_OR_SHORT_REPLY_RE.test(cleanedForGreeting)) {
+    return false;
+  }
+
+  if (FOOD_OR_COMMERCE_TERM_RE.test(normalized)) {
+    return false;
+  }
+
+  return OFF_TOPIC_PATTERNS.some((pattern) => pattern.test(normalized));
+}

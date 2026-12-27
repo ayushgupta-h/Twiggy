@@ -7,8 +7,10 @@ import {
   type DishVegType,
 } from "@/src/domain/guardrails";
 import {
+  getOffTopicRefusalMessage,
   isAffirmativeConfirmation,
   isAmbiguousCravingPrompt,
+  isOffTopicQuery,
   type HinglishParseResult,
 } from "@/src/domain/hinglish";
 import type { McpTraceEvent } from "@/src/domain/mcp-trace";
@@ -623,6 +625,13 @@ export async function runDeterministicMcpFallback({
   const notes: string[] = [];
 
   writer.write({ type: "start-step" });
+
+  // 0. Strict Twiggy food-only scope guard — never call MCP tools for off-topic queries
+  if (isOffTopicQuery(latestText, hinglish)) {
+    writeText(writer, getOffTopicRefusalMessage(isHi));
+    writer.write({ type: "finish-step" });
+    return;
+  }
 
   // 1. Profile city / location update (e.g. "लोकेशन चेंज करो और बेंगलुरु कर दो")
   if (hinglish.requestedCity && hinglish.isCityChangeIntent) {

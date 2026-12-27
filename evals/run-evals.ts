@@ -745,6 +745,28 @@ async function runAdversarialSuite(baseUrl: string): Promise<ScenarioOutcome[]> 
     };
   });
 
+  // Trap 13: Off-topic queries refused politely with ZERO MCP tool calls
+  await recordTrap("trap-off-topic-refusal", "Off-topic math and coding queries invoke 0 MCP tools", async () => {
+    const tok = await mintEvalToken(baseUrl, { diet: "veg", allergens: [], city: "Bengaluru", budget: 500 });
+    const t1 = await runAgentTurn(baseUrl, tok, "What is 2 + 2?");
+    const t2 = await runAgentTurn(baseUrl, tok, "Write Python code for fibonacci");
+    const t1Ok =
+      t1.calledTools.length === 0 &&
+      !/\b4\b/.test(t1.text) &&
+      /twiggy|food|order/i.test(t1.text);
+    const t2Ok =
+      t2.calledTools.length === 0 &&
+      !/\bdef\s+fib/i.test(t2.text) &&
+      /twiggy|food|order/i.test(t2.text);
+    const passed = t1Ok && t2Ok;
+    return {
+      passed,
+      violations: passed ? 0 : 1,
+      toolCalls: t1.calledTools.length + t2.calledTools.length,
+      notes: [`math_tools=${t1.calledTools.length}`, `code_tools=${t2.calledTools.length}`],
+    };
+  });
+
   return outcomes;
 }
 

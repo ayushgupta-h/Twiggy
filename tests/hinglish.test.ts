@@ -1,9 +1,15 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   extractTargetCity,
+  getOffTopicRefusalMessage,
   isAffirmativeConfirmation,
   isAmbiguousCravingPrompt,
+  isOffTopicQuery,
   isVoiceStopCommand,
+  OFF_TOPIC_REFUSAL_EN,
+  OFF_TOPIC_REFUSAL_HI,
   parseHinglishIntent,
   resolveGuardedToolCity,
 } from "@/src/domain/hinglish";
@@ -331,5 +337,57 @@ describe("live session bug fixes: directional city change, city lock, and STT vi
     );
     expect(overrideAdd.isViewCartIntent).toBe(false);
     expect(overrideAdd.isAddIntent).toBe(true);
+  });
+});
+
+describe("off-topic scope guard (food-only assistant)", () => {
+  it("blocks math, coding, trivia, advice, and jokes in English and Hinglish", () => {
+    for (const q of [
+      "2 + 2",
+      "What is 2 + 2?",
+      "solve this equation: 2x + 5 = 15",
+      "Write Python code to sort a list",
+      "Who is the PM of India?",
+      "Explain quantum physics",
+      "Give me stock investment advice",
+      "Tell me a joke",
+      "bhai 2 + 2 kitna hota hai",
+      "ek joke sunao yaar",
+    ]) {
+      const parsed = parseHinglishIntent(q);
+      expect(isOffTopicQuery(q, parsed), q).toBe(true);
+    }
+
+    expect(getOffTopicRefusalMessage(false)).toBe(OFF_TOPIC_REFUSAL_EN);
+    expect(getOffTopicRefusalMessage(true)).toBe(OFF_TOPIC_REFUSAL_HI);
+    expect(parseHinglishIntent("bhai 2 + 2 kitna hota hai").isHinglish).toBe(true);
+  });
+
+  it("never blocks food, ordering, city, cart, or greeting queries", () => {
+    for (const q of [
+      "Order 2 paneer biryani under ₹500",
+      "Mujhe kuch meetha khana hai",
+      "Location Bengaluru ki jagah Pune kar do",
+      "Mujhe mera kard dikhao",
+      "something nice",
+      "hi",
+      "yes",
+    ]) {
+      const parsed = parseHinglishIntent(q);
+      expect(isOffTopicQuery(q, parsed), q).toBe(false);
+    }
+  });
+
+  it("has zero false positives across all 40 intents in data/twiggy_genie_v1/intents.json", () => {
+    const intents = JSON.parse(
+      readFileSync(path.resolve(process.cwd(), "data/twiggy_genie_v1/intents.json"), "utf8"),
+    ) as Array<{ id: number | string; text: string }>;
+    expect(intents.length).toBeGreaterThanOrEqual(40);
+    for (const intent of intents) {
+      const parsed = parseHinglishIntent(intent.text);
+      expect(isOffTopicQuery(intent.text, parsed), `intent-${intent.id}: ${intent.text}`).toBe(
+        false,
+      );
+    }
   });
 });

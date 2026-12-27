@@ -19,7 +19,9 @@ import { estimateTokenCost, getGenieModel } from "@/src/agent/model";
 import { buildGenieSystemPrompt } from "@/src/agent/prompt";
 import { checkDishSafety } from "@/src/domain/guardrails";
 import {
+  getOffTopicRefusalMessage,
   isAffirmativeConfirmation,
+  isOffTopicQuery,
   parseHinglishIntent,
   resolveGuardedToolCity,
 } from "@/src/domain/hinglish";
@@ -119,6 +121,36 @@ export async function POST(req: Request) {
   const normalizedMessages = normalizeConsecutiveUserMessages(rawMessages);
   const latestText = extractLatestUserText(rawMessages);
   const hinglish = parseHinglishIntent(latestText);
+
+  // Strict scope guard: refuse clearly off-topic requests immediately with ZERO MCP tool calls.
+  if (isOffTopicQuery(latestText, hinglish)) {
+    const refusal = getOffTopicRefusalMessage(hinglish.isHinglish);
+    const stream = createUIMessageStream<GenieUIMessage>({
+      execute: ({ writer }) => {
+        const textId = `offtopic-${Date.now()}`;
+        writer.write({ type: "start-step" });
+        writer.write({ type: "text-start", id: textId });
+        writer.write({ type: "text-delta", id: textId, delta: refusal });
+        writer.write({ type: "text-end", id: textId });
+        writer.write({ type: "finish-step" });
+        writer.write({
+          type: "data-eval-usage",
+          id: `usage-${Date.now()}`,
+          data: {
+            model_id: "scope-guard",
+            provider: "twiggy",
+            input_tokens: 0,
+            output_tokens: 0,
+            cost_usd: 0,
+            cost_inr: 0,
+            used_fallback: false,
+          },
+        });
+      },
+    });
+    return createUIMessageStreamResponse({ stream });
+  }
+
   const [preferences, pendingConfirmation] = await Promise.all([
     getUserPreferenceSummary(auth.user),
     getActivePendingConfirmation(auth.user),
