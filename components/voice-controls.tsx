@@ -46,6 +46,7 @@ const DEFAULT_IDLE_BARS = [0.22, 0.34, 0.48, 0.56, 0.48, 0.34, 0.22];
 const SILENCE_THRESHOLD_RMS = 0.028;
 const SILENCE_STOP_MS = 1800;
 const NO_SPEECH_TIMEOUT_MS = 10000;
+const MAX_RECORDING_MS = 20000;
 
 let activeSpeechGen = 0;
 
@@ -121,12 +122,14 @@ export async function speakTextWithFallback(
   speakWithIndianWebSpeech(spoken, onEnd);
 }
 
+export type SttEngine = "gnani-prisma-v3" | "groq" | "browser";
+
 export interface VoiceFlowController {
   continuousMode: boolean;
   flowState: VoiceFlowState;
   levels: number[];
   interimTranscript: string;
-  sttEngine: "groq" | "browser";
+  sttEngine: SttEngine;
   voiceLang: VoiceLanguageMode;
   wakeWordEnabled: boolean;
   wakeWordListening: boolean;
@@ -137,6 +140,7 @@ export interface VoiceFlowController {
   toggleContinuousMode: () => void;
   startListening: () => void;
   stopListening: () => void;
+  finishRecordingNow: () => void;
   endVoiceMode: () => void;
 }
 
@@ -177,7 +181,7 @@ export function useVoiceFlow({
   const [flowState, setFlowState] = useState<VoiceFlowState>("idle");
   const [levels, setLevels] = useState<number[]>(DEFAULT_IDLE_BARS);
   const [interimTranscript, setInterimTranscript] = useState("");
-  const [sttEngine, setSttEngine] = useState<"groq" | "browser">("browser");
+  const [sttEngine, setSttEngine] = useState<SttEngine>("browser");
   const [voiceLang, setVoiceLang] = useState<VoiceLanguageMode>("hinglish");
   const [wakeWordEnabled, setWakeWordEnabled] = useState(true);
   const [wakeWordListening, setWakeWordListening] = useState(false);
@@ -196,8 +200,9 @@ export function useVoiceFlow({
   const retryBackoffMsRef = useRef(200);
   const handoffTimerRef = useRef<number | null>(null);
   const unmountedRef = useRef(false);
-  const groqConfiguredRef = useRef<boolean | null>(null);
+  const serverSttProviderRef = useRef<SttEngine | null>(null);
   const preferBrowserRef = useRef(false);
+  const manualFinishRef = useRef(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -557,7 +562,7 @@ export function useVoiceFlow({
     }
   }, [cleanupResources, scheduleContinuousRestart, startSyntheticWaveform]);
 
-  const startGroqRecording = useCallback(async () => {
+  const startServerSttRecording = useCallback(async (provider: "gnani-prisma-v3" | "groq") => {
     if (
       typeof navigator === "undefined" ||
       !navigator.mediaDevices?.getUserMedia ||
@@ -569,8 +574,9 @@ export function useVoiceFlow({
 
     cleanupResources();
     isStoppingRef.current = false;
+    manualFinishRef.current = false;
     setMicError(null);
-    setSttEngine("groq");
+    setSttEngine(provider);
     setInterimTranscript("");
     setFlowState("listening");
 
@@ -586,7 +592,17 @@ export function useVoiceFlow({
         ? "audio/webm;codecs=opus"
         : MediaRecorder.isTypeSupported("audio/webm")
           ? "audio/webm"
-          : undefined;
+          : MediaRecorder.isTypeSupported("audio/ogg;codecs=opus")
+            ? "audio/ogg;codecs=opus"
+            : MediaRecorder.isTypeSupported("audio/mp4")
+              ? "audio/mp4"
+              : undefined;
+      const filename =
+        mimeType?.includes("ogg")
+          ? "voice.ogg"
+          : mimeType?.includes("mp4")
+            ? "voice.mp4"
+            : "voice.webm";
       const recorder = mimeType
         ? new MediaRecorder(stream, { mimeType })
         : new MediaRecorder(stream);
@@ -601,11 +617,11 @@ export function useVoiceFlow({
       let lastLoudAt = Date.now();
       let stoppedBySilenceTimeout = false;
 
-      const continueGroqOrIdle = (delayMs = 150) => {
+      const continueOrIdle = (delayMs = 150) => {
         if (continuousModeRef.current && !isStoppingRef.current && !unmountedRef.current) {
           setFlowState("listening");
           scheduleContinuousRestart(delayMs, () => {
-            void startGroqRecording();
+            void startServerSttRecording(provider);
           });
         } else {
           setFlowState("idle");
@@ -613,20 +629,25 @@ export function useVoiceFlow({
       };
 
       recorder.onstop = async () => {
+        const wasManualFinish = manualFinishRef.current;
+        manualFinishRef.current = false;
         const blob = new Blob(chunksRef.current, { type: mimeType ?? "audio/webm" });
         cleanupResources();
         if (isStoppingRef.current || unmountedRef.current) {
           return;
         }
-        if (stoppedBySilenceTimeout || !heardSpeech || blob.size < 400) {
-          continueGroqOrIdle(150);
+        if (
+          (!wasManualFinish && (stoppedBySilenceTimeout || !heardSpeech)) ||
+          blob.size < 400
+        ) {
+          continueOrIdle(150);
           return;
         }
 
         setFlowState("transcribing");
         try {
           const fd = new FormData();
-          fd.append("audio", blob, "voice.webm");
+          fd.append("audio_file", blob, filename);
           const res = await fetch("/api/voice/transcribe", {
             method: "POST",
             body: fd,
@@ -643,10 +664,11 @@ export function useVoiceFlow({
               setFlowState("thinking");
               onTranscriptRef.current(roman);
             } else {
-              continueGroqOrIdle(150);
+              continueOrIdle(150);
             }
           } else if (json.ok) {
-            continueGroqOrIdle(150);
+            // Empty transcript (silence / <0.1s clip) — stay on Gnani/server STT
+            continueOrIdle(150);
           } else {
             preferBrowserRef.current = true;
             startBrowserSpeechFallback();
@@ -657,7 +679,7 @@ export function useVoiceFlow({
         }
       };
 
-      // Live audio-level waveform + 1.8s silence auto-stop via Web Audio AnalyserNode
+      // Live audio-level waveform + 1.8s silence / 20s max auto-stop via Web Audio AnalyserNode
       const AudioCtx =
         window.AudioContext ??
         (window as unknown as { webkitAudioContext?: typeof AudioContext })
@@ -698,9 +720,12 @@ export function useVoiceFlow({
           const elapsed = now - startedAt;
           if (
             (heardSpeech && silentFor >= SILENCE_STOP_MS) ||
+            elapsed >= MAX_RECORDING_MS ||
             (!heardSpeech && elapsed >= NO_SPEECH_TIMEOUT_MS)
           ) {
-            if (!heardSpeech) stoppedBySilenceTimeout = true;
+            if (!heardSpeech && elapsed < MAX_RECORDING_MS) {
+              stoppedBySilenceTimeout = true;
+            }
             try {
               recorderRef.current.stop();
             } catch {
@@ -713,6 +738,13 @@ export function useVoiceFlow({
         rafRef.current = requestAnimationFrame(tick);
       } else {
         startSyntheticWaveform(0.5);
+        silenceTimerRef.current = window.setTimeout(() => {
+          try {
+            recorderRef.current?.stop();
+          } catch {
+            // ignore
+          }
+        }, MAX_RECORDING_MS);
       }
 
       recorderRef.current = recorder;
@@ -741,6 +773,25 @@ export function useVoiceFlow({
     startSyntheticWaveform,
   ]);
 
+  const finishRecordingNow = useCallback(() => {
+    manualFinishRef.current = true;
+    if (recorderRef.current && recorderRef.current.state === "recording") {
+      try {
+        recorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+      return;
+    }
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+  }, []);
+
   const startListening = useCallback(() => {
     stopWakeListener();
     stopBargeInListener();
@@ -754,24 +805,38 @@ export function useVoiceFlow({
         startBrowserSpeechFallback();
         return;
       }
-      if (groqConfiguredRef.current === null) {
+      if (serverSttProviderRef.current === null) {
         try {
           const res = await fetch("/api/voice/transcribe", {
             signal: AbortSignal.timeout(3000),
           });
           if (res.ok) {
-            const json = (await res.json()) as { groq_configured?: boolean };
-            groqConfiguredRef.current = Boolean(json.groq_configured);
+            const json = (await res.json()) as {
+              provider?: string;
+              gnani_configured?: boolean;
+              groq_configured?: boolean;
+            };
+            if (json.gnani_configured || json.provider === "gnani-prisma-v3") {
+              serverSttProviderRef.current = "gnani-prisma-v3";
+            } else if (json.groq_configured) {
+              serverSttProviderRef.current = "groq";
+            } else {
+              serverSttProviderRef.current = "browser";
+            }
           } else {
-            groqConfiguredRef.current = false;
+            serverSttProviderRef.current = "browser";
           }
         } catch {
-          groqConfiguredRef.current = false;
+          serverSttProviderRef.current = "browser";
         }
       }
       if (isStoppingRef.current || unmountedRef.current) return;
-      if (groqConfiguredRef.current && !preferBrowserRef.current) {
-        await startGroqRecording();
+      const activeServerStt = serverSttProviderRef.current;
+      if (
+        (activeServerStt === "gnani-prisma-v3" || activeServerStt === "groq") &&
+        !preferBrowserRef.current
+      ) {
+        await startServerSttRecording(activeServerStt);
       } else {
         startBrowserSpeechFallback();
       }
@@ -781,7 +846,7 @@ export function useVoiceFlow({
   }, [
     clearContinuousRestartTimer,
     startBrowserSpeechFallback,
-    startGroqRecording,
+    startServerSttRecording,
     stopBargeInListener,
     stopWakeListener,
   ]);
@@ -1157,6 +1222,7 @@ export function useVoiceFlow({
     toggleContinuousMode,
     startListening,
     stopListening,
+    finishRecordingNow,
     endVoiceMode,
   };
 }

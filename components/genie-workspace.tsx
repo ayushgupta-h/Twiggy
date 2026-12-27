@@ -1265,6 +1265,7 @@ export function GenieWorkspace({
               muted={!voiceEnabled}
               micError={voiceFlow.micError}
               onResumeListening={startVoiceListening}
+              onFinishRecording={voiceFlow.finishRecordingNow}
               onInterrupt={() => {
                 handleVoiceBargeIn();
                 if (voiceContinuousMode) {

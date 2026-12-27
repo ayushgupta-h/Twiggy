@@ -2,7 +2,7 @@
 
 import { Mic, Square, Volume2, X } from "lucide-react";
 import type { VoiceLanguageMode } from "@/src/domain/speech";
-import type { VoiceFlowState } from "./voice-controls";
+import type { SttEngine, VoiceFlowState } from "./voice-controls";
 
 export function VoiceFlowBar({
   state,
@@ -15,19 +15,21 @@ export function VoiceFlowBar({
   muted,
   micError,
   onResumeListening,
+  onFinishRecording,
   onInterrupt,
   onEndVoice,
 }: {
   state: VoiceFlowState;
   levels: number[];
   interimTranscript: string;
-  sttEngine: "groq" | "browser";
+  sttEngine: SttEngine;
   voiceLang: VoiceLanguageMode;
   onToggleLang: () => void;
   continuousMode: boolean;
   muted: boolean;
   micError?: string | null;
   onResumeListening?: () => void;
+  onFinishRecording?: () => void;
   onInterrupt: () => void;
   onEndVoice: () => void;
 }) {
@@ -52,13 +54,15 @@ export function VoiceFlowBar({
               : "Re-arming mic...";
 
   const engineLabel =
-    sttEngine === "groq"
-      ? isHinglish
-        ? "Groq Hinglish"
-        : "Groq Whisper"
-      : isHinglish
-        ? "Hindi + En"
-        : "English IN";
+    sttEngine === "gnani-prisma-v3"
+      ? "Gnani Prisma v3"
+      : sttEngine === "groq"
+        ? isHinglish
+          ? "Groq Hinglish"
+          : "Groq Whisper"
+        : isHinglish
+          ? "Hindi + En"
+          : "English IN";
 
   return (
     <div
@@ -122,7 +126,18 @@ export function VoiceFlowBar({
                   : "Speak in English... (e.g. 'add number 2')"}
             </p>
           )}
-          {state === "speaking" && (
+          {state === "listening" && onFinishRecording && (
+          <button
+            type="button"
+            onClick={onFinishRecording}
+            className="inline-flex items-center gap-1 rounded-full bg-[color:var(--brown)] px-2.5 py-1 text-[11px] font-bold text-[#fffaf1] hover:bg-[color:var(--rust)] transition cursor-pointer"
+          >
+            <Square className="h-2.5 w-2.5 fill-current" />
+            Stop &amp; Send
+          </button>
+        )}
+
+        {state === "speaking" && (
             <p className="truncate text-[11px] italic text-[rgba(61,36,21,0.62)]">
               {isHinglish
                 ? "Boliye \"Suno\" ya \"Listen\" interrupt karke bolne ke liye"
@@ -165,6 +180,17 @@ export function VoiceFlowBar({
         >
           {isHinglish ? "हिं + En" : "English"}
         </button>
+
+        {state === "listening" && onFinishRecording && (
+          <button
+            type="button"
+            onClick={onFinishRecording}
+            className="inline-flex items-center gap-1 rounded-full bg-[color:var(--brown)] px-2.5 py-1 text-[11px] font-bold text-[#fffaf1] hover:bg-[color:var(--rust)] transition cursor-pointer"
+          >
+            <Square className="h-2.5 w-2.5 fill-current" />
+            Stop &amp; Send
+          </button>
+        )}
 
         {state === "speaking" && (
           <button
