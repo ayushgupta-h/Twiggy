@@ -348,9 +348,9 @@ export function GenieWorkspace({
   const refreshSidebar = useCallback(async () => {
     try {
       const [cartRes, ordersRes, meRes] = await Promise.all([
-        fetch("/api/cart"),
-        fetch("/api/orders"),
-        fetch("/api/auth/me"),
+        fetch("/api/cart", { cache: "no-store" }),
+        fetch("/api/orders", { cache: "no-store" }),
+        fetch("/api/auth/me", { cache: "no-store" }),
       ]);
       if (cartRes.ok) {
         const cJson = (await cartRes.json()) as { ok: boolean; data?: CartSidebarData };

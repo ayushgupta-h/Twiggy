@@ -56,6 +56,7 @@ export function buildGenieSystemPrompt(
 - Diet: ${user.diet}
 - Restricted Allergens: ${allergenList}
 - Default Budget: ₹${user.default_budget}
+- Always keep searches in ${user.city} unless the user explicitly names a different city in their current message. Never invent or drift to another city (like Mumbai).
 
 ## PAST ORDER MEMORY (G2)
 ${prefLines.map((l) => `- ${l}`).join("\n")}

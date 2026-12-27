@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { authenticateRequest, updateUserProfile } from "@/src/services/auth-service";
 
+export const dynamic = "force-dynamic";
+
 const updateProfileSchema = z.object({
   name: z.string().min(1).max(120).optional(),
   city: z.string().min(1).max(60).optional(),
@@ -22,7 +24,10 @@ export async function GET(req: Request) {
     );
   }
 
-  return NextResponse.json({ ok: true, data: { profile: auth.user } });
+  return NextResponse.json(
+    { ok: true, data: { profile: auth.user } },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }
 
 export async function PATCH(req: Request) {
@@ -60,5 +65,8 @@ export async function PATCH(req: Request) {
   }
 
   const updated = await updateUserProfile(auth.user.id, auth.userRow, parsed.data);
-  return NextResponse.json({ ok: true, data: { profile: updated } });
+  return NextResponse.json(
+    { ok: true, data: { profile: updated } },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }

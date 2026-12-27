@@ -757,6 +757,9 @@ const AUTOCORRECT_RULES: Array<[RegExp, string]> = [
   [/\bshakaharee\b/gi, "shakahari"],
 
   // Voice ordering phrases & numbers
+  [/\b(?:kard|kart|caart|kaat)\b/gi, "cart"],
+  [/\b(mera|my|show|view|check|open|see)\s+card\b/gi, "$1 cart"],
+  [/\bcard\s+(dikhao|dikha|batao|bata|dekhna|mein)\b/gi, "cart $1"],
   [/\badd\s+(?:to\s+(?:card|car|kat)|two\s+cart)\b/gi, "add to cart"],
   [/\b(?:card\s+mein|card\s+main|cart\s+main)\b/gi, "cart mein"],
   [/\b(?:locashan|lokeshan|locasion)\b/gi, "location"],

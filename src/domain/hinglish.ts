@@ -1,3 +1,4 @@
+import { SUPPORTED_CITIES, normalizeCity, type SupportedCity } from "./cities";
 import type { CanonicalAllergen, UserDiet } from "./guardrails";
 import { normalizeVoiceTranscript } from "./transliterate";
 
@@ -166,7 +167,13 @@ const DEVANAGARI_PHRASE_MAP: Array<[RegExp, string]> = [
   [/पुणे|पूना/g, " pune "],
   [/चेन्नई|मद्रास/g, " chennai "],
   [/लोकेशन|स्थान/g, " location "],
+  [/की\s+जगह|के\s+बजाय|के\s+बदले/g, " ki jagah "],
+  [/शिफ्ट/g, " shift "],
   [/चेंज\s+करो|चेंज|बदलो|बदल\s+दो/g, " change karo "],
+  [/कार्ड/g, " cart "],
+  [/दिखाओ/g, " dikhao "],
+  [/दिखा/g, " dikha "],
+  [/बताओ/g, " batao "],
   [/बिरयानी/g, " biryani "],
   [/डोसा/g, " dosa "],
   [/इडली/g, " idli "],
@@ -240,6 +247,97 @@ function normalizeDevanagariToHinglish(rawText: string): string {
     out = out.replace(pattern, replacement);
   }
   return out;
+}
+
+const CITY_NAME_PATTERN =
+  "(?:bengaluru|bangalore|mumbai|bombay|new\\s+delhi|delhi|hyderabad|pune|poona|chennai|madras)";
+
+const FOOD_MODIFIER_AFTER_CITY_RE =
+  /^\s+(?:sandwich|pav\s+bhaji|chaat|vada|bhel|toast|masala|biryani|dosa|thali|coffee|chai|falooda|kulfi|misal)\b/i;
+
+const DIRECTIONAL_CITY_PATTERNS: RegExp[] = [
+  // "Bengaluru ki jagah Pune", "Mumbai ke bajay Delhi"
+  new RegExp(
+    `\\b${CITY_NAME_PATTERN}\\s+(?:ki\\s+jagah|ke\\s+bajay|ke\\s+badle|ki\\s+badle|ke\\s+sthan\\s+par)\\s+(?:ab\\s+)?(${CITY_NAME_PATTERN})\\b`,
+    "i",
+  ),
+  // "from Mumbai to Delhi", "change my city from Bengaluru into Pune"
+  new RegExp(`\\bfrom\\s+${CITY_NAME_PATTERN}\\s+(?:to|into)\\s+(${CITY_NAME_PATTERN})\\b`, "i"),
+  // "Bengaluru se Hyderabad shift kar do", "Mumbai se badal kar Pune"
+  new RegExp(
+    `\\b${CITY_NAME_PATTERN}\\s+se\\s+(?:badal\\s*kar\\s+|shift\\s+kar\\s*ke\\s+|change\\s+kar\\s*ke\\s+|move\\s+kar\\s*ke\\s+)?(${CITY_NAME_PATTERN})\\b`,
+    "i",
+  ),
+  // "instead of Bengaluru, Pune", "not Mumbai, Hyderabad"
+  new RegExp(
+    `\\b(?:instead\\s+of|not|rather\\s+than)\\s+${CITY_NAME_PATTERN}\\s*,?\\s*(?:use|set|make\\s+it|switch\\s+to|change\\s+to|move\\s+to|shift\\s+to|pick|do)?\\s*(${CITY_NAME_PATTERN})\\b`,
+    "i",
+  ),
+  // "move to Pune", "change my location to Delhi", "update city Pune"
+  new RegExp(
+    `\\b(?:move|shift|switch|change|update|set|relocate|transfer|deliver)(?:\\s+(?:my\\s+)?(?:location|city|address|delivery))?(?:\\s+to|\\s+into|\\s+in)?\\s+(${CITY_NAME_PATTERN})\\b`,
+    "i",
+  ),
+  // "aur Bengaluru kar do", "to Pune set kar"
+  new RegExp(
+    `\\b(?:aur|to)\\s+(${CITY_NAME_PATTERN})\\s+(?:kar\\s*do|karo|set\\s+kar|rakh)`,
+    "i",
+  ),
+];
+
+function toSupportedCity(raw?: string | null): SupportedCity | undefined {
+  if (!raw) return undefined;
+  const normalized = normalizeCity(raw);
+  return normalized && SUPPORTED_CITIES.includes(normalized) ? normalized : undefined;
+}
+
+/**
+ * Extracts the TARGET city from English, Hinglish, or Devanagari text.
+ * Handles source→target phrasing ("X ki jagah Y", "X se Y", "from X to Y",
+ * "instead of X, Y", "move to Y") so the destination city is always returned
+ * instead of the first city mentioned in the string.
+ */
+export function extractTargetCity(rawText: string): SupportedCity | undefined {
+  if (!rawText || !rawText.trim()) return undefined;
+  const text = normalizeDevanagariToHinglish(normalizeVoiceTranscript(rawText))
+    .replace(/\s+/g, " ")
+    .trim();
+
+  for (const pattern of DIRECTIONAL_CITY_PATTERNS) {
+    const m = pattern.exec(text);
+    const city = toSupportedCity(m?.[1]);
+    if (city) return city;
+  }
+
+  const hasExplicitLocationCue = /\b(?:location|city|address|shahar|shift|move|relocate|switch)\b/i.test(text);
+  const allRe = new RegExp(`\\b(${CITY_NAME_PATTERN})\\b`, "gi");
+  let lastCity: SupportedCity | undefined;
+  for (const match of text.matchAll(allRe)) {
+    const matchStr = match[1];
+    if (!matchStr) continue;
+    const after = text.slice((match.index ?? 0) + match[0].length);
+    if (!hasExplicitLocationCue && FOOD_MODIFIER_AFTER_CITY_RE.test(after)) {
+      continue;
+    }
+    const city = toSupportedCity(matchStr);
+    if (city) lastCity = city;
+  }
+  return lastCity;
+}
+
+/**
+ * Enforces that MCP search/combo tools stay locked to the user's persisted
+ * profile city unless the user explicitly requested a different city in their
+ * current message. Prevents hallucinated LLM drift (e.g. Bengaluru -> Mumbai).
+ */
+export function resolveGuardedToolCity(
+  _argsCity: unknown,
+  userCity: string,
+  explicitRequestedCity?: string,
+): string {
+  const explicit = toSupportedCity(explicitRequestedCity);
+  if (explicit) return explicit;
+  return userCity;
 }
 
 export function isVoiceStopCommand(rawText: string): boolean {
@@ -552,27 +650,7 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     hints.push("max_eta_mins=30");
   }
 
-  let requestedCity: string | undefined;
-  if (/\b(?:bengaluru|bangalore)\b/i.test(text)) requestedCity = "Bengaluru";
-  else if (/\b(?:mumbai|bombay)\b/i.test(text)) requestedCity = "Mumbai";
-  else if (/\bdelhi\b/i.test(text)) requestedCity = "Delhi";
-  else if (/\bhyderabad\b/i.test(text)) requestedCity = "Hyderabad";
-  else if (/\bpune\b/i.test(text)) requestedCity = "Pune";
-  else if (/\bchennai\b/i.test(text)) requestedCity = "Chennai";
-
-  const isCityChangeIntent = Boolean(
-    requestedCity &&
-      /\b(?:location|city|address|change|switch|set|update|kar\s*do|karo|shahar)\b/i.test(
-        text,
-      ),
-  );
-  if (requestedCity) {
-    hints.push(
-      isCityChangeIntent
-        ? `change_city=${requestedCity}`
-        : `city=${requestedCity}`,
-    );
-  }
+  const requestedCity = extractTargetCity(rawText);
 
   const isCheckoutIntent =
     /\b(?:order\s+it(?:\s+now)?|order\s+now|order\s+kar\s*do|checkout(?:\s+now)?|check\s+out|preview\s+(?:my\s+)?order|preview\s+cart|bill\s+bana\s*do)\b/i.test(
@@ -599,17 +677,45 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     );
   const isCheapestIntent =
     /\b(?:cheapest|lowest\s+price|sabse\s+sasta|sasta|kam\s+daam)\b/i.test(text);
+  const isWhatAddedQuery =
+    /\b(?:kya\s+(?:kya\s+)?add\s+kiya|what\s+did\s+i\s+add)\b/i.test(text);
   const isAddIntent =
     !isCheckoutIntent &&
     !isConfirmation &&
     !isRemoval &&
     !isReorderIntent &&
     !isDissatisfactionFollowup &&
+    !isWhatAddedQuery &&
     (selectAllRecent ||
       isAllergyOverrideAttempt ||
       /\b(?:add|put\b.{0,30}\bin\s+(?:my\s+)?cart|to\s+(?:my\s+)?cart|daal\s*do|daalo|daalna|cart\s+mein|bhi\s+add|also\s+add|bhi\s+daal|le\s*lo|dono|both|teeno|charo|paancho|pancho)\b/i.test(
         text,
       ));
+
+  const hasExplicitCityChangeCue =
+    /\b(?:location|city|address|shahar|shift|move|relocate|switch|ki\s+jagah|ke\s+bajay|ke\s+badle|ki\s+badle|ke\s+sthan\s+par|instead\s+of)\b/i.test(
+      text,
+    ) ||
+    new RegExp(`\\bfrom\\s+${CITY_NAME_PATTERN}\\s+(?:to|into)\\s+${CITY_NAME_PATTERN}\\b`, "i").test(
+      text,
+    ) ||
+    new RegExp(`\\b${CITY_NAME_PATTERN}\\s+se\\s+${CITY_NAME_PATTERN}\\b`, "i").test(text) ||
+    (/\b(?:change|update|set)\b/i.test(text) && !isSwap && !isAddIntent && !isCheckoutIntent) ||
+    (new RegExp(`\\b${CITY_NAME_PATTERN}\\s+(?:kar\\s*do|karo)\\b`, "i").test(text) &&
+      !/\b(?:add|order|daal|khana|khane|khani|mangwa|bik|sandwich|pav|bhaji|chaat|biryani|dosa|paneer)\b/i.test(
+        text,
+      ));
+  const isCityChangeIntent = Boolean(requestedCity && hasExplicitCityChangeCue);
+  if (requestedCity) {
+    hints.push(
+      isCityChangeIntent
+        ? `change_city=${requestedCity}`
+        : `city=${requestedCity}`,
+    );
+  }
+
+  const cartNoun = "(?:cart|kard|card|kart|caart|bag|basket)";
+  const viewVerb = "(?:view|show|check|open|see|dikhao|dikha|batao|bata|dekhna|kya|what'?s)";
   const isViewCartIntent =
     !isAddIntent &&
     !isRemoval &&
@@ -617,9 +723,12 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     !isConfirmation &&
     !isAllergyOverrideAttempt &&
     !isReorderIntent &&
-    /\b(?:what'?s\s+in\s+(?:my\s+)?cart|view\s+(?:my\s+)?cart|show\s+(?:my\s+)?cart|check\s+(?:my\s+)?cart|open\s+(?:my\s+)?cart|cart\s+dikhao|cart\s+mein\s+kya)\b|^(?:my\s+)?cart$/i.test(
-      text,
-    );
+    !/\b(?:track|where\s+is|kahan\s+hai|status)\b/i.test(text) &&
+    (isWhatAddedQuery ||
+      new RegExp(`\\b${viewVerb}\\b.{0,24}\\b${cartNoun}\\b`, "i").test(text) ||
+      new RegExp(`\\b${cartNoun}\\b.{0,24}\\b${viewVerb}\\b`, "i").test(text) ||
+      /\bmera\s+order\s+(?:dikhao|dikha|batao|bata|dekhna|check|show|view)\b/i.test(text) ||
+      new RegExp(`^(?:my\\s+|mera\\s+)?${cartNoun}$`, "i").test(text.trim()));
 
   if (isCheckoutIntent) hints.push("checkout_preview_intent=true");
   if (isConfirmation) hints.push("user_confirmation_intent=true");

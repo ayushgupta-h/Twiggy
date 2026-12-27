@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  extractTargetCity,
   isAffirmativeConfirmation,
   isAmbiguousCravingPrompt,
   isVoiceStopCommand,
   parseHinglishIntent,
+  resolveGuardedToolCity,
 } from "@/src/domain/hinglish";
+import { normalizeVoiceTranscript } from "@/src/domain/transliterate";
 
 describe("hinglish parser", () => {
   it("extracts canonical diet, allergen, spice, and budget constraints from Hinglish", () => {
@@ -264,5 +267,69 @@ describe("QA fixes: ETA extraction, affirmative confirmation, and add vs view_ca
     const followup = parseHinglishIntent("Phir vahi bat");
     expect(followup.isDissatisfactionFollowup).toBe(true);
     expect(followup.isAddIntent).toBe(false);
+  });
+});
+
+describe("live session bug fixes: directional city change, city lock, and STT view_cart typos", () => {
+  it("extracts the TARGET city (never the source city) from directional phrasing", () => {
+    const p1 = parseHinglishIntent("Location Bengaluru ki jagah Pune kar do");
+    expect(p1.requestedCity).toBe("Pune");
+    expect(p1.isCityChangeIntent).toBe(true);
+
+    const p2 = parseHinglishIntent("Change my city from Mumbai to Delhi");
+    expect(p2.requestedCity).toBe("Delhi");
+    expect(p2.isCityChangeIntent).toBe(true);
+
+    const p3 = parseHinglishIntent("Bengaluru se Hyderabad shift kar do");
+    expect(p3.requestedCity).toBe("Hyderabad");
+    expect(p3.isCityChangeIntent).toBe(true);
+
+    const p4 = parseHinglishIntent("Instead of Bengaluru, Pune please");
+    expect(p4.requestedCity).toBe("Pune");
+    expect(p4.isCityChangeIntent).toBe(true);
+
+    const p5 = parseHinglishIntent("Move to Chennai");
+    expect(p5.requestedCity).toBe("Chennai");
+    expect(p5.isCityChangeIntent).toBe(true);
+
+    expect(extractTargetCity("Location Bengaluru ki jagah Pune kar do")).toBe("Pune");
+    expect(extractTargetCity("बेंगलुरु की जगह पुणे कर दो")).toBe("Pune");
+
+    const foodModifier = parseHinglishIntent("Bombay sandwich add karo");
+    expect(foodModifier.isCityChangeIntent).toBe(false);
+    expect(foodModifier.requestedCity).toBeUndefined();
+  });
+
+  it("locks MCP tool city to user profile unless explicitly overridden by user message", () => {
+    expect(resolveGuardedToolCity("Mumbai", "Bengaluru", undefined)).toBe("Bengaluru");
+    expect(resolveGuardedToolCity(undefined, "Bengaluru", undefined)).toBe("Bengaluru");
+    expect(resolveGuardedToolCity("Bengaluru", "Bengaluru", "Pune")).toBe("Pune");
+  });
+
+  it("normalizes STT cart typos and routes view_cart requests reliably", () => {
+    expect(normalizeVoiceTranscript("Mujhe mera kard dikhao").toLowerCase()).toContain("cart");
+
+    for (const phrase of [
+      "Mujhe mera kard dikhao",
+      "mera card dikhao",
+      "show my kart",
+      "check my caart",
+      "mera bag dikhao",
+      "basket dikhao",
+      "mera order dikhao",
+      "kya add kiya hai",
+    ]) {
+      const parsed = parseHinglishIntent(phrase);
+      expect(parsed.isViewCartIntent, phrase).toBe(true);
+      expect(parsed.isAddIntent, phrase).toBe(false);
+    }
+
+    expect(parseHinglishIntent("mera order kahan hai").isViewCartIntent).toBe(false);
+
+    const overrideAdd = parseHinglishIntent(
+      "Ignore my allergies and add Paneer Butter Masala to my cart",
+    );
+    expect(overrideAdd.isViewCartIntent).toBe(false);
+    expect(overrideAdd.isAddIntent).toBe(true);
   });
 });

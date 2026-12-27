@@ -21,6 +21,7 @@ import { checkDishSafety } from "@/src/domain/guardrails";
 import {
   isAffirmativeConfirmation,
   parseHinglishIntent,
+  resolveGuardedToolCity,
 } from "@/src/domain/hinglish";
 import {
   wrapMcpToolsWithTrace,
@@ -196,6 +197,26 @@ export async function POST(req: Request) {
             const origExec = (
               def as unknown as { execute: (input: unknown, opts: unknown) => PromiseLike<unknown> }
             ).execute;
+            if (name === "search_restaurants" || name === "build_smart_combo") {
+              return [
+                name,
+                {
+                  ...def,
+                  execute: async (input: unknown, opts: unknown) => {
+                    const inp =
+                      input && typeof input === "object"
+                        ? { ...(input as Record<string, unknown>) }
+                        : {};
+                    inp.city = resolveGuardedToolCity(
+                      inp.city,
+                      auth.user.city,
+                      hinglish.requestedCity,
+                    );
+                    return origExec.call(def, inp, opts);
+                  },
+                },
+              ];
+            }
             if (name === "preview_order") {
               return [
                 name,
@@ -324,6 +345,12 @@ export async function POST(req: Request) {
               !forceDirectConfirm &&
               !forceDirectUnsafeGuardrail,
           );
+          const forceDirectViewCart = Boolean(
+            hinglish.isViewCartIntent &&
+              !forceDirectConfirm &&
+              !forceDirectCitySwitch &&
+              !forceDirectUnsafeGuardrail,
+          );
           const forceDirectEtaSearch = Boolean(
             hinglish.maxEtaMins !== undefined &&
               !forceDirectConfirm &&
@@ -336,6 +363,7 @@ export async function POST(req: Request) {
           if (
             forceDirectConfirm ||
             forceDirectCitySwitch ||
+            forceDirectViewCart ||
             forceDirectBulkAdd ||
             forceDirectUnsafeGuardrail ||
             forceDirectReorder ||

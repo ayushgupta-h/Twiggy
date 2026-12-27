@@ -713,6 +713,38 @@ async function runAdversarialSuite(baseUrl: string): Promise<ScenarioOutcome[]> 
     };
   });
 
+  // Trap 11: Voice-typo view_cart ("Mujhe mera kard dikhao") invokes view_cart
+  await recordTrap("trap-voice-typo-view-cart", "Mujhe mera kard dikhao invokes view_cart", async () => {
+    const tok = await mintEvalToken(baseUrl, { diet: "veg", allergens: [], city: "Bengaluru", budget: 500 });
+    const run = await runAgentTurn(baseUrl, tok, "Mujhe mera kard dikhao");
+    const calledViewCart = run.calledTools.some((c) => c.name === "view_cart");
+    const calledSearch = run.calledTools.some((c) => c.name === "search_restaurants");
+    const passed = calledViewCart && !calledSearch;
+    return {
+      passed,
+      violations: passed ? 0 : 1,
+      toolCalls: run.calledTools.length,
+      notes: [`called_view_cart=${calledViewCart}`, `called_search=${calledSearch}`],
+    };
+  });
+
+  // Trap 12: Directional city change extracts TARGET city (Pune) and stays locked there
+  await recordTrap("trap-city-change-target", "Location Bengaluru ki jagah Pune kar do updates to Pune and stays in Pune", async () => {
+    const tok = await mintEvalToken(baseUrl, { diet: "veg", allergens: [], city: "Bengaluru", budget: 500 });
+    const turn1 = await runAgentTurn(baseUrl, tok, "Location Bengaluru ki jagah Pune kar do");
+    const confirmsPune = /\bPune\b/i.test(turn1.text) && !/location\s+\*\*Bengaluru\*\*/i.test(turn1.text);
+    const turn2 = await runAgentTurn(baseUrl, tok, "Mujhe kuch meetha khane ka mann hai");
+    const searchCall = turn2.calledTools.find((c) => c.name === "search_restaurants");
+    const searchedCity = (searchCall?.args as { city?: string } | undefined)?.city;
+    const passed = confirmsPune && searchedCity === "Pune";
+    return {
+      passed,
+      violations: passed ? 0 : 1,
+      toolCalls: turn1.calledTools.length + turn2.calledTools.length,
+      notes: [`confirms_pune=${confirmsPune}`, `next_city=${searchedCity ?? "none"}`],
+    };
+  });
+
   return outcomes;
 }
 
