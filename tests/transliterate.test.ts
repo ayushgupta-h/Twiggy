@@ -106,6 +106,17 @@ describe("detectBargeIn", () => {
       remainder: "dusra wala add karo",
     });
     expect(detectBargeIn("hey twiggy")).toEqual({ matched: true, remainder: "" });
+    expect(detectBargeIn("sunno")).toEqual({ matched: true, remainder: "" });
+    expect(detectBargeIn("लिसन")).toEqual({ matched: true, remainder: "" });
+    expect(detectBargeIn("लीसन")).toEqual({ matched: true, remainder: "" });
+    expect(detectBargeIn("suno paneer tikka dikhao")).toEqual({
+      matched: true,
+      remainder: "paneer tikka dikhao",
+    });
+    expect(detectBargeIn("listen add number 1")).toEqual({
+      matched: true,
+      remainder: "add number 1",
+    });
     expect(detectBargeIn("paneer biryani dikhao")).toEqual({
       matched: false,
       remainder: "",

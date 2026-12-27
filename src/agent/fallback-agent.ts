@@ -1393,8 +1393,12 @@ export async function runDeterministicMcpFallback({
         : "relevance",
     limit: 10,
   };
+  // Avoid over-constraining dish keyword "biryani" with cuisine="Biryani"
+  const requestedTerm = foodQuery ?? (cuisineHint && !restNameHint ? cuisineHint : undefined);
   if (foodQuery) baseArgs.query = foodQuery;
-  if (cuisineHint && !restNameHint) baseArgs.cuisine = cuisineHint;
+  if (cuisineHint && !restNameHint && cuisineHint.toLowerCase() !== (foodQuery ?? "").toLowerCase()) {
+    baseArgs.cuisine = cuisineHint;
+  }
   if (hinglish.diet) baseArgs.diet_override = hinglish.diet;
   if (hinglish.maxPrice !== undefined) baseArgs.max_price = hinglish.maxPrice;
   if (hinglish.minSpice !== undefined) baseArgs.min_spice = hinglish.minSpice;
@@ -1403,9 +1407,13 @@ export async function runDeterministicMcpFallback({
 
   let res = await runTool(writer, mcpTools, "search_restaurants", baseArgs);
   let totalMatches = Number(res.data?.total_matches ?? 0);
+  const availableOtherCities = Array.isArray(res.data?.available_in_other_cities)
+    ? (res.data!.available_in_other_cities as string[])
+    : [];
+  let fellBackFromMissingTerm = false;
 
   // At most one broadened retry if 0 results — NEVER silently drop max_eta_mins!
-  if (totalMatches === 0 && hinglish.maxEtaMins === undefined && (hinglish.minSpice !== undefined || foodQuery)) {
+  if (totalMatches === 0 && hinglish.maxEtaMins === undefined && (hinglish.minSpice !== undefined || requestedTerm)) {
     const retryArgs: Record<string, unknown> = {
       city: activeUser.city,
       open_only: true,
@@ -1417,8 +1425,10 @@ export async function runDeterministicMcpFallback({
     if (hinglish.maxPrice !== undefined) retryArgs.max_price = hinglish.maxPrice;
     res = await runTool(writer, mcpTools, "search_restaurants", retryArgs);
     totalMatches = Number(res.data?.total_matches ?? 0);
-    if (totalMatches === 0 && foodQuery) {
+    if (totalMatches === 0 && requestedTerm) {
+      fellBackFromMissingTerm = true;
       delete retryArgs.query;
+      delete retryArgs.cuisine;
       res = await runTool(writer, mcpTools, "search_restaurants", retryArgs);
     }
   }
@@ -1479,12 +1489,18 @@ export async function runDeterministicMcpFallback({
         }`,
       );
     } else {
+      const otherCitiesHint =
+        availableOtherCities.length > 0
+          ? isHi
+            ? ` Ye abhi **${availableOtherCities.join(", ")}** mein available hai.`
+            : ` It is currently available in **${availableOtherCities.join(", ")}**.`
+          : "";
       writeText(
         writer,
         `${prefix}${
           isHi
-            ? `**${activeUser.city}** mein aapki profile aur budget ke hisaab se abhi koi matching dish nahi mili. Thoda budget ya spice filter relax karke try karein?`
-            : `I couldn't find matching safe dishes in **${activeUser.city}** with those exact filters. Would you like to relax the budget or spice level?`
+            ? `**${activeUser.city}** mein aapki profile aur budget ke hisaab se abhi koi matching dish nahi mili.${otherCitiesHint} Thoda budget, city, ya spice filter relax karke try karein?`
+            : `I couldn't find matching safe dishes in **${activeUser.city}** with those exact filters.${otherCitiesHint} Would you like to relax the budget, city, or spice level?`
         }`,
       );
     }
@@ -1498,9 +1514,22 @@ export async function runDeterministicMcpFallback({
       hinglish.maxEtaMins !== undefined ? ` (${hinglish.maxEtaMins} min ke andar)` : "";
     const etaClauseEn =
       hinglish.maxEtaMins !== undefined ? ` arriving within ${hinglish.maxEtaMins} min` : "";
-    const intro = isHi
-      ? `**${activeUser.city}** mein${budgetClauseHi}${etaClauseHi} aapke liye ye **${shownCount} safe options** mile hain:`
-      : `Here are **${shownCount} diverse safe options** in **${activeUser.city}**${budgetClauseEn}${etaClauseEn}:`;
+    const otherCitiesHi =
+      availableOtherCities.length > 0
+        ? ` (ye abhi **${availableOtherCities.join(", ")}** mein available hai)`
+        : "";
+    const otherCitiesEn =
+      availableOtherCities.length > 0
+        ? ` (currently available in **${availableOtherCities.join(", ")}**)`
+        : "";
+    const intro =
+      fellBackFromMissingTerm && requestedTerm
+        ? isHi
+          ? `Abhi **${activeUser.city}** ke kisi open kitchen mein **${requestedTerm}** available nahi hai${otherCitiesHi}. Tab tak **${activeUser.city}** mein ye **${shownCount} safe options** dekhiye:`
+          : `No open kitchens in **${activeUser.city}** currently serve **${requestedTerm}**${otherCitiesEn}. Meanwhile, here are **${shownCount} popular safe options** in **${activeUser.city}**:`
+        : isHi
+          ? `**${activeUser.city}** mein${budgetClauseHi}${etaClauseHi} aapke liye ye **${shownCount} safe options** mile hain:`
+          : `Here are **${shownCount} diverse safe options** in **${activeUser.city}**${budgetClauseEn}${etaClauseEn}:`;
     const outro = isHi
       ? `Kaunsa wala add karoon? Boliye **"number 1 add karo"**, **"pehla aur dusra dono add karo"**, ya upar **+ Add** dabayein.`
       : `Which one would you like to add? Say **"add number 1"**, **"add these 2 dishes"**, or tap **+ Add** above.`;

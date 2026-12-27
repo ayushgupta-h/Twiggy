@@ -324,6 +324,7 @@ export async function searchRestaurants(
     recommended_dishes: RecommendedDishItem[];
     total_matches: number;
     max_eta_mins_requested?: number;
+    available_in_other_cities?: string[];
     fastest_available_dishes?: Array<{
       dish_id: string;
       restaurant_id: string;
@@ -474,14 +475,27 @@ export async function searchRestaurants(
     jain_friendly: boolean;
   }> = [];
 
+  const isExplicitRestaurantQuery = (q: string, r: RestaurantRow): boolean => {
+    if (!q) return false;
+    const idLower = r.id.toLowerCase();
+    const nameLower = r.name.toLowerCase();
+    if (q === idLower || q === nameLower) return true;
+    const looksLikeRestaurantName =
+      /\d/.test(q) ||
+      /\b(?:express|hub|house|kitchen|darbar|point|co|junction|palace|bistro|cafe|corner|dhaba|rasoi|bhavan|tiffin|oven|grill|dragon|urban|royal|spice|masala|sweet|dosa|biryani|curry)\s+(?:express|hub|house|kitchen|darbar|point|co|junction|palace|bistro|cafe|corner|dhaba|rasoi|bhavan)\b/i.test(
+        q,
+      );
+    return looksLikeRestaurantName && nameLower.includes(q);
+  };
+
   for (const r of candidateRestaurants) {
-    const restMatchesQuery =
-      !queryLower ||
-      r.name.toLowerCase().includes(queryLower) ||
-      r.cuisine.toLowerCase().includes(queryLower) ||
-      r.id.toLowerCase() === queryLower;
+    const restMatchesExplicitName = isExplicitRestaurantQuery(queryLower, r);
     const restMatchesCuisine =
       !cuisineLower || r.cuisine.toLowerCase().includes(cuisineLower);
+    const restMatchesQuery =
+      !queryLower ||
+      restMatchesExplicitName ||
+      r.cuisine.toLowerCase().includes(queryLower);
 
     if (!restMatchesCuisine) continue;
 
@@ -500,11 +514,12 @@ export async function searchRestaurants(
 
     if (queryLower && !restMatchesQuery && safeDishes.length === 0) continue;
     if (
-      (params.max_price !== undefined ||
+      (queryLower && !restMatchesExplicitName && safeDishes.length === 0) ||
+      ((params.max_price !== undefined ||
         params.spice_level !== undefined ||
         params.min_spice !== undefined ||
         params.max_spice !== undefined) &&
-      safeDishes.length === 0
+      safeDishes.length === 0)
     ) {
       continue;
     }
@@ -683,6 +698,34 @@ export async function searchRestaurants(
     );
   }
 
+  let availableInOtherCities: string[] | undefined;
+  if (orderableResults.length === 0 && (queryLower || cuisineLower)) {
+    const dishTerm = queryLower || cuisineLower;
+    const otherCityRows = await db
+      .select({ city: restaurants.city })
+      .from(dishes)
+      .innerJoin(restaurants, eq(dishes.restaurantId, restaurants.id))
+      .where(
+        and(
+          eq(dishes.isAvailable, true),
+          eq(restaurants.isOpen, true),
+          sql`lower(${restaurants.city}) <> ${targetCity.toLowerCase()}`,
+          or(
+            ilike(dishes.name, `%${dishTerm}%`),
+            ilike(restaurants.cuisine, `%${cuisineLower || queryLower}%`),
+          ),
+        ),
+      )
+      .groupBy(restaurants.city);
+    const cities = otherCityRows.map((r) => r.city).sort();
+    if (cities.length > 0) {
+      availableInOtherCities = cities;
+      warnings.push(
+        `No open kitchens in ${targetCity} serve '${params.query ?? params.cuisine}'. Available in: ${cities.join(", ")}.`,
+      );
+    }
+  }
+
   return {
     ok: true,
     data: {
@@ -694,6 +737,7 @@ export async function searchRestaurants(
       ...(params.max_eta_mins !== undefined
         ? { max_eta_mins_requested: params.max_eta_mins }
         : {}),
+      ...(availableInOtherCities ? { available_in_other_cities: availableInOtherCities } : {}),
       ...(fastestAvailableDishes ? { fastest_available_dishes: fastestAvailableDishes } : {}),
       closed_matches_surfaced: closedMatches,
     },

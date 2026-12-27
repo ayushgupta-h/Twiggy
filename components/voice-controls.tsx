@@ -187,11 +187,11 @@ export function useVoiceFlow({
   const wakeWordEnabledRef = useRef(true);
   const wakeRecRef = useRef<SpeechRecognitionInstance | null>(null);
   const wakeRestartTimerRef = useRef<number | null>(null);
-  const wakeHandoffTimerRef = useRef<number | null>(null);
   const bargeRecRef = useRef<SpeechRecognitionInstance | null>(null);
   const bargeStartTimerRef = useRef<number | null>(null);
   const bargeRestartTimerRef = useRef<number | null>(null);
-  const bargeHandoffTimerRef = useRef<number | null>(null);
+  const handoffTimerRef = useRef<number | null>(null);
+  const unmountedRef = useRef(false);
   const groqConfiguredRef = useRef<boolean | null>(null);
   const preferBrowserRef = useRef(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -230,10 +230,6 @@ export function useVoiceFlow({
       window.clearTimeout(wakeRestartTimerRef.current);
       wakeRestartTimerRef.current = null;
     }
-    if (wakeHandoffTimerRef.current !== null) {
-      window.clearTimeout(wakeHandoffTimerRef.current);
-      wakeHandoffTimerRef.current = null;
-    }
     if (wakeRecRef.current) {
       try {
         wakeRecRef.current.onend = null;
@@ -257,10 +253,6 @@ export function useVoiceFlow({
     if (bargeRestartTimerRef.current !== null) {
       window.clearTimeout(bargeRestartTimerRef.current);
       bargeRestartTimerRef.current = null;
-    }
-    if (bargeHandoffTimerRef.current !== null) {
-      window.clearTimeout(bargeHandoffTimerRef.current);
-      bargeHandoffTimerRef.current = null;
     }
     if (bargeRecRef.current) {
       try {
@@ -339,8 +331,14 @@ export function useVoiceFlow({
   }, []);
 
   useEffect(() => {
+    unmountedRef.current = false;
     return () => {
+      unmountedRef.current = true;
       continuousModeRef.current = false;
+      if (handoffTimerRef.current !== null) {
+        window.clearTimeout(handoffTimerRef.current);
+        handoffTimerRef.current = null;
+      }
       cleanupResources();
     };
   }, [cleanupResources]);
@@ -657,6 +655,10 @@ export function useVoiceFlow({
     continuousModeRef.current = false;
     setContinuousMode(false);
     isStoppingRef.current = true;
+    if (handoffTimerRef.current !== null) {
+      window.clearTimeout(handoffTimerRef.current);
+      handoffTimerRef.current = null;
+    }
     stopBargeInListener();
     onBargeInRef.current();
     cleanupResources();
@@ -752,17 +754,25 @@ export function useVoiceFlow({
       rec.lang = voiceLangRef.current === "hinglish" ? "hi-IN" : "en-IN";
       rec.interimResults = true;
       rec.continuous = true;
-      rec.maxAlternatives = 1;
+      rec.maxAlternatives = 3;
 
       let triggered = false;
       rec.onresult = (ev) => {
         if (triggered || cancelled) return;
         const startIdx = ev.resultIndex ?? 0;
-        let snippet = "";
-        for (let i = startIdx; i < ev.results.length; i++) {
-          snippet += `${ev.results[i]?.[0]?.transcript ?? ""} `;
+        let check: { matched: boolean; remainder: string } = { matched: false, remainder: "" };
+        for (let i = startIdx; i < ev.results.length && !check.matched; i++) {
+          const res = ev.results[i];
+          if (!res) continue;
+          for (let a = 0; a < res.length; a++) {
+            const altText = res[a]?.transcript ?? "";
+            const candidate = detectWakeWord(altText);
+            if (candidate.matched) {
+              check = candidate;
+              break;
+            }
+          }
         }
-        const check = detectWakeWord(snippet);
         if (!check.matched) return;
 
         triggered = true;
@@ -776,12 +786,17 @@ export function useVoiceFlow({
           setFlowState("thinking");
           onTranscriptRef.current(check.remainder);
         } else {
+          // Schedule handoff on unmountedRef so flowState -> "listening" cleanup does NOT cancel it!
+          if (handoffTimerRef.current !== null) {
+            window.clearTimeout(handoffTimerRef.current);
+          }
           setFlowState("listening");
-          wakeHandoffTimerRef.current = window.setTimeout(() => {
-            if (!cancelled && continuousModeRef.current) {
+          handoffTimerRef.current = window.setTimeout(() => {
+            handoffTimerRef.current = null;
+            if (!unmountedRef.current && continuousModeRef.current) {
               startListening();
             }
-          }, 140);
+          }, 180);
         }
       };
 
@@ -863,16 +878,24 @@ export function useVoiceFlow({
       rec.lang = voiceLangRef.current === "hinglish" ? "hi-IN" : "en-IN";
       rec.interimResults = true;
       rec.continuous = true;
-      rec.maxAlternatives = 1;
+      rec.maxAlternatives = 3;
 
       rec.onresult = (ev) => {
         if (triggered || cancelled) return;
         const startIdx = ev.resultIndex ?? 0;
-        let snippet = "";
-        for (let i = startIdx; i < ev.results.length; i++) {
-          snippet += `${ev.results[i]?.[0]?.transcript ?? ""} `;
+        let check: { matched: boolean; remainder: string } = { matched: false, remainder: "" };
+        for (let i = startIdx; i < ev.results.length && !check.matched; i++) {
+          const res = ev.results[i];
+          if (!res) continue;
+          for (let a = 0; a < res.length; a++) {
+            const altText = res[a]?.transcript ?? "";
+            const candidate = detectBargeIn(altText);
+            if (candidate.matched) {
+              check = candidate;
+              break;
+            }
+          }
         }
-        const check = detectBargeIn(snippet);
         if (!check.matched) return;
 
         triggered = true;
@@ -886,12 +909,17 @@ export function useVoiceFlow({
           setFlowState("thinking");
           onTranscriptRef.current(check.remainder);
         } else {
+          // Schedule handoff on unmountedRef so flowState -> "listening" cleanup does NOT cancel it!
+          if (handoffTimerRef.current !== null) {
+            window.clearTimeout(handoffTimerRef.current);
+          }
           setFlowState("listening");
-          bargeHandoffTimerRef.current = window.setTimeout(() => {
-            if (!cancelled && continuousModeRef.current) {
+          handoffTimerRef.current = window.setTimeout(() => {
+            handoffTimerRef.current = null;
+            if (!unmountedRef.current && continuousModeRef.current) {
               startListening();
             }
-          }, 140);
+          }, 180);
         }
       };
 
@@ -902,7 +930,7 @@ export function useVoiceFlow({
       rec.onend = () => {
         bargeRecRef.current = null;
         if (!cancelled && !triggered && flowStateRef.current === "speaking") {
-          bargeRestartTimerRef.current = window.setTimeout(startWatcher, 300);
+          bargeRestartTimerRef.current = window.setTimeout(startWatcher, 250);
         }
       };
 
@@ -914,8 +942,8 @@ export function useVoiceFlow({
       }
     };
 
-    // Short 300ms grace period so speakers settle when TTS starts
-    bargeStartTimerRef.current = window.setTimeout(startWatcher, 300);
+    // Short 120ms grace period so speakers settle when TTS starts
+    bargeStartTimerRef.current = window.setTimeout(startWatcher, 120);
 
     return () => {
       cancelled = true;

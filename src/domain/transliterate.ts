@@ -88,6 +88,8 @@ const WORD_MAP: Record<string, string> = {
   "हैलो": "hello",
   "ओके": "ok",
   "सुनो": "suno",
+  "सुन": "suno",
+  "सूने": "suno",
   "सुनिए": "suniye",
   "दोनों": "dono",
   "अरे": "arre",
@@ -439,6 +441,8 @@ const WORD_MAP: Record<string, string> = {
   "हाउ": "how",
   "मच": "much",
   "लिसन": "listen",
+  "लीसन": "listen",
+  "लिसें": "listen",
   "एक्सक्यूज़": "excuse",
   "होल्ड": "hold",
   "वेट": "wait",
@@ -713,7 +717,7 @@ const WAKE_WORD_RE =
   /\b(?:hey|hi|hello|ok|okay|hew|aye|oy|oye)\s+(?:twiggy|twigi|twiggie|twigy|triggy|swiggy|tigi)\b/i;
 
 const BARGE_IN_RE =
-  /\b(?:(?:arre|arey|bhai|yaar|hey|hello)\s+)?(?:suno(?:\s+na)?|suniye|listen(?:\s+to\s+me)?|excuse\s+me|ek\s+minute|ek\s+second|hold\s+on|wait(?:\s+a\s+second)?|ruko(?:\s+na)?|stop\s+talking)\b/i;
+  /\b(?:(?:arre|arey|bhai|yaar|hey|hello)\s+)?(?:suno(?:\s+na)?|sunno|soono|suniye|listen(?:\s+to\s+me)?|lisan|lesson|excuse\s+me|ek\s+minute|ek\s+second|hold\s+on|wait(?:\s+a\s+second)?|ruko(?:\s+na)?|stop\s+talking|stop|twiggy)\b/i;
 
 const AUTOCORRECT_RULES: Array<[RegExp, string]> = [
   // Wake word & barge-in
