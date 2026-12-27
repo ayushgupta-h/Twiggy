@@ -277,4 +277,18 @@ describe("English-in-Devanagari preservation & pickBestSpeechAlternative", () =>
       }
     }
   });
+
+  it("collapses ai/aa/a and c/k/q so short typos like 'kait' map cleanly to 'cart'", () => {
+    expect(phoneticSkeleton("kait")).toBe("kat");
+    expect(phoneticSkeleton("cart")).toBe("kart");
+    expect(levenshteinDistance(phoneticSkeleton("kait"), phoneticSkeleton("cart"))).toBe(1);
+    expect(phoneticSkeleton("kainsil")).toBe("kansil");
+    expect(levenshteinDistance(phoneticSkeleton("kainsil"), phoneticSkeleton("cancel"))).toBe(1);
+
+    expect(normalizeVoiceTranscript("Show me the kait")).toBe("Show me the cart");
+    expect(normalizeVoiceTranscript("show me the kat")).toBe("show me the cart");
+    expect(normalizeVoiceTranscript("show me the card")).toBe("show me the cart");
+    expect(normalizeVoiceTranscript("mera kart dikhao")).toBe("mera cart dikhao");
+    expect(normalizeVoiceTranscript("check my caart")).toBe("check my cart");
+  });
 });

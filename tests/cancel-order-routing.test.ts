@@ -186,5 +186,47 @@ describe("cancel_order voice/Hinglish routing regression", () => {
     expect(prompt).toContain("## ACTIVE ORDER CONTEXT");
     expect(prompt).toContain("TWG-5030");
     expect(prompt).toContain('cancel_order(order_id="TWG-5030")');
+    expect(prompt).toContain("'kait' for 'cart'");
+  });
+
+  it("routes 'Show me the kait' to view_cart when the cart has items", async () => {
+    const viewCartSpy = vi.fn(async () => ({
+      structuredContent: {
+        ok: true,
+        data: {
+          items: [{ dish_id: "D0018", name: "Masala Dosa", quantity: 1, line_total: 180 }],
+          pricing: { grand_total: 239 },
+        },
+      },
+    }));
+    const searchSpy = vi.fn(async () => ({
+      structuredContent: { ok: true, data: { restaurants: [], recommended_dishes: [] } },
+    }));
+
+    const { writer, chunks } = makeWriter();
+    await runDeterministicMcpFallback({
+      writer,
+      mcpTools: {
+        view_cart: { execute: viewCartSpy },
+        search_restaurants: { execute: searchSpy },
+      },
+      user: MOCK_USER,
+      userRow: MOCK_USER_ROW,
+      messages: [],
+      latestText: "Show me the kait",
+      hinglish: parseHinglishIntent("Show me the kait"),
+      preferences: MOCK_PREFS,
+    });
+
+    expect(viewCartSpy).toHaveBeenCalledTimes(1);
+    expect(searchSpy).not.toHaveBeenCalled();
+
+    const text = chunks
+      .filter((c): c is { type: string; delta?: string } => typeof c === "object" && c !== null)
+      .filter((c) => c.type === "text-delta")
+      .map((c) => c.delta ?? "")
+      .join("");
+    expect(text).toContain("Masala Dosa");
+    expect(text).toContain("239");
   });
 });

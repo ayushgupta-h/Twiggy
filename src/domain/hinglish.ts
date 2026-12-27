@@ -730,7 +730,7 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     );
   }
 
-  const cartNoun = "(?:cart|kard|card|kart|caart|bag|basket)";
+  const cartNoun = "(?:cart|kait|kat|kard|card|kart|caart|bag|basket)";
   const viewVerb = "(?:view|show|check|open|see|dikhao|dikha|batao|bata|dekhna|kya|what'?s)";
   const isViewCartIntent =
     !isCancelOrderIntent &&
@@ -848,8 +848,7 @@ export function isAmbiguousCravingPrompt(
     /^(?:hi|hello|hey|namaste|yo|help)$/.test(cleaned) ||
     /\b(?:something\s+(?:nice|good|tasty|yummy|delicious|different|special)|surprise\s+me|anything\s+good|whatever\s+(?:is\s+)?good|kuch\s+(?:accha|achha|bhi|tasty|badhiya)|what\s+should\s+i\s+eat|i'?m\s+hungry|bhookh?\s+lagi|khana\s+chahiye|order\s+me\s+something|feed\s+me|recommend\s+something)\b/.test(
       cleaned,
-    ) ||
-    cleaned.split(" ").length <= 5
+    )
   );
 }
 

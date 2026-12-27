@@ -436,6 +436,12 @@ describe("checkout and place-order voice typo routing", () => {
     expect(parseHinglishIntent("Nahi kainsil kar do").isCancelOrderIntent).toBe(true);
     expect(parseHinglishIntent("Check aaut the aardar").isCheckoutIntent).toBe(true);
     expect(parseHinglishIntent("Mujhe mera kard dikhao").isViewCartIntent).toBe(true);
+    expect(parseHinglishIntent("Show me the kait").isViewCartIntent).toBe(true);
+    expect(parseHinglishIntent("Show me the kait").isAddIntent).toBe(false);
     expect(parseHinglishIntent("Riordar my last mail").isReorderIntent).toBe(true);
+
+    // Unmatched short phrases must NOT be intercepted by the blind food greeting
+    const unmatched = parseHinglishIntent("check my recent thing");
+    expect(isAmbiguousCravingPrompt("check my recent thing", unmatched, false)).toBe(false);
   });
 });

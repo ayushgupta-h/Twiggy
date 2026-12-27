@@ -783,8 +783,8 @@ const AUTOCORRECT_RULES: Array<[RegExp, string]> = [
   [/\bshakaharee\b/gi, "shakahari"],
 
   // Voice ordering phrases & numbers
-  [/\b(?:kard|kart|caart|kaat)\b/gi, "cart"],
-  [/\b(mera|my|show|view|check|open|see)\s+card\b/gi, "$1 cart"],
+  [/\b(?:kait|kat|kard|kart|caart|kaat)\b/gi, "cart"],
+  [/\b(mera|my|the|show|view|check|open|see)\s+card\b/gi, "$1 cart"],
   [/\bcard\s+(dikhao|dikha|batao|bata|dekhna|mein)\b/gi, "cart $1"],
   [/\badd\s+(?:to\s+(?:card|car|kat)|two\s+cart)\b/gi, "add to cart"],
   [/\b(?:card\s+mein|card\s+main|cart\s+main)\b/gi, "cart mein"],
@@ -972,8 +972,8 @@ const PROTECTED_ENGLISH_STOPWORDS = new Set<string>([
 /**
  * Lightweight phonetic skeleton collapsing common Devanagari-to-Latin and
  * English sound equivalents:
- * - soft c (before e/i/y) -> s, then k/c/q -> k
- * - aa -> a, ee/ii -> i, oo/uu -> u, ai/ei -> e, au/ou -> o
+ * - soft c (before e/i/y) -> s, soft g (before e/i/y) -> z, then k/c/q -> k
+ * - ai/aa -> a, ee/ii -> i, oo/uu -> u, ei -> e, au/ou -> o
  * - ph -> f, sh -> s, w -> v, j -> z, trailing y -> i
  * - repeated consecutive letters collapsed (e.g. ss -> s, rr -> r)
  */
@@ -984,10 +984,10 @@ export function phoneticSkeleton(word: string): string {
     .replace(/g(?=[eiy])/g, "z")
     .replace(/ei(?=[a-z]*pt$)/g, "i")
     .replace(/pt$/g, "t")
-    .replace(/aa/g, "a")
+    .replace(/ai|aa/g, "a")
     .replace(/ee|ii/g, "i")
     .replace(/oo|uu/g, "u")
-    .replace(/ai|ei/g, "e")
+    .replace(/ei/g, "e")
     .replace(/au|ou/g, "o")
     .replace(/[kcq]/g, "k")
     .replace(/ph/g, "f")
