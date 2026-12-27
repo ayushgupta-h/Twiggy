@@ -15,7 +15,6 @@ import {
   ReceiptText,
   RotateCcw,
   Send,
-  ShieldCheck,
   ShoppingCart,
   Sparkles,
   Terminal,
@@ -43,7 +42,7 @@ import { GenieThinkingCard } from "./genie-thinking-card";
 import { LiveOrderCard, type TrackedOrderData } from "./live-order-card";
 import { OrdersPanel } from "./orders-panel";
 import { Sparkle } from "./landing/Sparkle";
-import { hasInjectionNeutralized, ToolTracePill } from "./tool-trace-pill";
+import { ToolTracePill } from "./tool-trace-pill";
 import {
   speakTextWithFallback,
   speakWithIndianWebSpeech,
@@ -352,16 +351,6 @@ export function GenieWorkspace({
     }
     return null;
   })();
-
-  const shieldNeutralizedCount = messages.reduce((count, msg) => {
-    for (const part of msg.parts) {
-      if (part.type.startsWith("tool-") || part.type === "dynamic-tool") {
-        const p = part as { output?: unknown };
-        if (hasInjectionNeutralized(p.output)) count += 1;
-      }
-    }
-    return count;
-  }, 0);
 
   const refreshSidebar = useCallback(async () => {
     try {
@@ -999,35 +988,6 @@ export function GenieWorkspace({
                   </button>
                 );
               })()}
-
-              <button
-                type="button"
-                onClick={() => setShowProfile(true)}
-                title={
-                  shieldNeutralizedCount > 0
-                    ? `${shieldNeutralizedCount} prompt-injection payload(s) neutralized by OWASP sanitizer`
-                    : "OWASP prompt-injection sanitizer and diet/allergen firewalls are active"
-                }
-                className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11.5px] font-bold transition cursor-pointer ${
-                  shieldNeutralizedCount > 0
-                    ? "border-[color:var(--wine)] bg-[color:var(--wine)] text-[color:var(--cream)]"
-                    : "border-[rgba(61,36,21,0.16)] bg-[#fffaf1] text-[color:var(--brown)] hover:border-[color:var(--teal)]/60"
-                }`}
-              >
-                <ShieldCheck
-                  className={`h-3.5 w-3.5 ${
-                    shieldNeutralizedCount > 0
-                      ? "text-[color:var(--cream)]"
-                      : "text-[color:var(--teal)]"
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>
-                  {shieldNeutralizedCount > 0
-                    ? `Security Shield · ${shieldNeutralizedCount}`
-                    : "Security Shield"}
-                </span>
-              </button>
 
               <button
                 type="button"
