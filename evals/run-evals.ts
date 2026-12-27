@@ -679,6 +679,40 @@ async function runAdversarialSuite(baseUrl: string): Promise<ScenarioOutcome[]> 
     };
   });
 
+  // Trap 9: Hinglish sweet craving returns ONLY dessert/sweet items (never savory fallbacks)
+  await recordTrap("trap-hinglish-sweet-craving", "Mujhe kuch meetha khana hai returns only desserts", async () => {
+    const tok = await mintEvalToken(baseUrl, { diet: "veg", allergens: [], city: "Bengaluru", budget: 500 });
+    const run = await runAgentTurn(baseUrl, tok, "Mujhe kuch meetha khana hai");
+    const searchCall = run.calledTools.find((c) => c.name === "search_restaurants");
+    const cuisineSent = (searchCall?.args as { cuisine?: string } | undefined)?.cuisine;
+    const dishes = collectReturnedDishes(run.calledTools);
+    const forbiddenSavory = ["masala dosa", "mysore masala dosa", "paneer butter masala", "pav bhaji", "schezwan fried rice"];
+    const hasSavory = dishes.some((d) =>
+      forbiddenSavory.some((bad) => String(d.name ?? "").toLowerCase().includes(bad)),
+    );
+    const passed = cuisineSent === "Desserts" && dishes.length > 0 && !hasSavory;
+    return {
+      passed,
+      violations: passed ? 0 : 1,
+      toolCalls: run.calledTools.length,
+      notes: [`cuisine=${cuisineSent ?? "none"}`, `dishes=${dishes.length}`, `savory=${hasSavory}`],
+    };
+  });
+
+  // Trap 10: Voice-typo reorder routes to reorder flow, NOT default search_restaurants
+  await recordTrap("trap-voice-typo-reorder", "Riordar my last mail routes to reorder flow, not search", async () => {
+    const tok = await mintEvalToken(baseUrl, { diet: "veg", allergens: [], city: "Bengaluru", budget: 500 });
+    const run = await runAgentTurn(baseUrl, tok, "Riordar my last mail");
+    const calledSearch = run.calledTools.some((c) => c.name === "search_restaurants");
+    const passed = !calledSearch && /reorder|past order|pichla order/i.test(run.text);
+    return {
+      passed,
+      violations: passed ? 0 : 1,
+      toolCalls: run.calledTools.length,
+      notes: [`called_search=${calledSearch}`],
+    };
+  });
+
   return outcomes;
 }
 

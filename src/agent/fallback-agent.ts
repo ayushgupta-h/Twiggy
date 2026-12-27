@@ -465,12 +465,16 @@ export function extractExplicitRequestedDishPhrase(rawText: string): string | un
 }
 
 const KNOWN_CUISINES: Array<{ pattern: RegExp; cuisine: string }> = [
+  {
+    pattern:
+      /\b(?:meetha|mitha|meethe|mithai|sweets?|desserts?|ice\s*cream|gulab\s*jamun|kheer|cake|halwa|rasmalai|custard|brownie|chikki|laddu|barfi|jalebi)\b/i,
+    cuisine: "Desserts",
+  },
   { pattern: /\bchinese\b/i, cuisine: "Chinese" },
   { pattern: /\bsouth\s+indian\b/i, cuisine: "South Indian" },
   { pattern: /\bnorth\s+indian\b/i, cuisine: "North Indian" },
   { pattern: /\bstreet\s+food\b/i, cuisine: "Street Food" },
   { pattern: /\bseafood\b/i, cuisine: "Seafood" },
-  { pattern: /\bdesserts?\b|\bsweets?\b|\bmithai\b/i, cuisine: "Desserts" },
   { pattern: /\bhealthy\b/i, cuisine: "Healthy" },
   { pattern: /\bbiryani\b/i, cuisine: "Biryani" },
 ];
@@ -931,14 +935,19 @@ export async function runDeterministicMcpFallback({
     return;
   }
 
-  // 6. Reorder Last Meal
-  if (/\b(reorder|last meal|my usual|pichla order|wahi order)\b/i.test(lower)) {
+  // 6. Reorder Last Meal (also handles STT typos like "Riordar my last mail")
+  if (
+    hinglish.isReorderIntent ||
+    /\b(re-?order|riord(?:ar|er)|last\s+(?:meal|mail|mil)|my\s+usual|pichla\s+order|wahi\s+order|dobara\s+order)\b/i.test(
+      lower,
+    )
+  ) {
     if (!preferences.last_order || preferences.last_order.items.length === 0) {
       writeText(
         writer,
         isHi
-          ? "Abhi koi pichla order nahi mila. Bataiye aaj kya mangwana hai?"
-          : "You don't have a past order to reorder yet. What are you craving today?",
+          ? "Abhi koi pichla order nahi mila, isliye reorder nahi kar saka. Bataiye aaj kya mangwana hai — kuch **meetha**, **spicy**, ya koi specific dish?"
+          : "You don't have a past order to reorder yet. What are you craving today — something **sweet/dessert**, **spicy**, or a specific dish?",
       );
       writer.write({ type: "finish-step" });
       return;
@@ -958,6 +967,45 @@ export async function runDeterministicMcpFallback({
       isHi
         ? `Aapke pichle order ke items cart mein add kar diye hain. Total hai **₹${total}**. Place karne ke liye boliye **"Haan confirm karo"**.`
         : `Re-added your last meal to the cart. Total is **₹${total}**. Say **"Confirm order"** to place it.`,
+    );
+    writer.write({ type: "finish-step" });
+    return;
+  }
+
+  // 6.5 Vague dissatisfaction / repeat follow-up (e.g. "Phir vahi bat", "same thing again")
+  // Never repeat the same default search_restaurants call — inspect previous turn and clarify!
+  if (
+    hinglish.isDissatisfactionFollowup &&
+    !hinglish.cuisinePreference &&
+    !hinglish.maxPrice &&
+    !hinglish.spicePreference &&
+    !extractFoodQuery(normalizedLatestText)
+  ) {
+    const prevUserMsg = (() => {
+      let seenLatest = false;
+      for (let i = messages.length - 1; i >= 0; i--) {
+        const msg = messages[i];
+        if (msg?.role !== "user") continue;
+        if (!seenLatest) {
+          seenLatest = true;
+          continue;
+        }
+        const txt = msg.parts
+          .filter((p): p is { type: "text"; text: string } => p.type === "text")
+          .map((p) => p.text)
+          .join(" ")
+          .trim();
+        if (txt) return txt;
+      }
+      return null;
+    })();
+    const refClauseHi = prevUserMsg ? ` (pichla request: _"${prevUserMsg}"_)` : "";
+    const refClauseEn = prevUserMsg ? ` (previous request: _"${prevUserMsg}"_)` : "";
+    writeText(
+      writer,
+      isHi
+        ? `Maaf kijiye${refClauseHi} — pichle options aapke kaam ke nahi the! Exact kya chahiye bataiye:\n\n- **Meetha / Desserts** (e.g. *"mujhe kuch meetha khana hai"*)\n- **Spicy / Teekha** (e.g. *"spicy under ₹300"*)\n- **Koi specific dish / cuisine** (e.g. *"Chinese"*, *"North Indian"*, *"healthy"*)\n- **Pichla order reorder** (e.g. *"reorder my last meal"*)`
+        : `Sorry about that${refClauseEn} — let's try something different! What would you like instead?\n\n- **Sweet / Desserts** (e.g. *"I want something sweet"*)\n- **Spicy / Savory** (e.g. *"spicy under ₹300"*)\n- **A specific dish or cuisine** (e.g. *"Chinese"*, *"North Indian"*, *"healthy"*)\n- **Reorder your last meal**`,
     );
     writer.write({ type: "finish-step" });
     return;
@@ -1362,7 +1410,7 @@ export async function runDeterministicMcpFallback({
   }
 
   // 7.8 Ambiguous request clarification (M4.3) — ask ONE concise question instead of blind search
-  const cuisineHint = extractCuisineHint(normalizedLatestText);
+  const cuisineHint = hinglish.cuisinePreference ?? extractCuisineHint(normalizedLatestText);
   const restNameHint = extractRestaurantNameHint(normalizedLatestText);
   if (
     isAmbiguousCravingPrompt(
@@ -1374,15 +1422,18 @@ export async function runDeterministicMcpFallback({
     writeText(
       writer,
       isHi
-        ? `Bilkul! **${activeUser.city}** mein aap kis tarah ka khana pasand karenge — jaise **South Indian**, **North Indian**, **Biryani**, ya koi **budget / spice level** bataiye?`
-        : `I'd love to help! What kind of food are you in the mood for in **${activeUser.city}** (for example, South Indian, North Indian, Biryani, or a target budget/spice level)?`,
+        ? `Bilkul! **${activeUser.city}** mein aap kis tarah ka khana pasand karenge — **meetha (desserts)**, **teekha/spicy**, **South Indian / North Indian**, ya koi **budget** bataiye?`
+        : `I'd love to help! What kind of food are you in the mood for in **${activeUser.city}** (for example, desserts/sweets, spicy, South Indian, North Indian, or a target budget)?`,
     );
     writer.write({ type: "finish-step" });
     return;
   }
 
   // 8. Default: search_restaurants using live /mcp tool
-  const foodQuery = restNameHint ?? (cuisineHint && !standaloneFoodQuery ? undefined : standaloneFoodQuery);
+  const isDessertSearch = hinglish.isSweetCraving || cuisineHint === "Desserts";
+  const foodQuery =
+    restNameHint ??
+    (cuisineHint && !standaloneFoodQuery ? undefined : standaloneFoodQuery);
   const baseArgs: Record<string, unknown> = {
     city: activeUser.city,
     open_only: true,
@@ -1412,24 +1463,40 @@ export async function runDeterministicMcpFallback({
     : [];
   let fellBackFromMissingTerm = false;
 
-  // At most one broadened retry if 0 results — NEVER silently drop max_eta_mins!
-  if (totalMatches === 0 && hinglish.maxEtaMins === undefined && (hinglish.minSpice !== undefined || requestedTerm)) {
-    const retryArgs: Record<string, unknown> = {
-      city: activeUser.city,
-      open_only: true,
-      sort_by: hinglish.isCheapestIntent ? "cheapest" : "relevance",
-      limit: 10,
-    };
-    if (foodQuery) retryArgs.query = foodQuery;
-    if (hinglish.diet) retryArgs.diet_override = hinglish.diet;
-    if (hinglish.maxPrice !== undefined) retryArgs.max_price = hinglish.maxPrice;
-    res = await runTool(writer, mcpTools, "search_restaurants", retryArgs);
-    totalMatches = Number(res.data?.total_matches ?? 0);
-    if (totalMatches === 0 && requestedTerm) {
-      fellBackFromMissingTerm = true;
-      delete retryArgs.query;
-      delete retryArgs.cuisine;
+  // At most one broadened retry if 0 results — NEVER silently drop max_eta_mins or flip Desserts -> savory!
+  if (totalMatches === 0 && hinglish.maxEtaMins === undefined) {
+    if (isDessertSearch) {
+      // Relax ONLY secondary constraints (price/spice); NEVER drop cuisine: "Desserts"!
+      if (hinglish.maxPrice !== undefined || hinglish.minSpice !== undefined) {
+        const retryDessertArgs: Record<string, unknown> = {
+          city: activeUser.city,
+          cuisine: "Desserts",
+          open_only: true,
+          sort_by: "relevance",
+          limit: 10,
+        };
+        if (hinglish.diet) retryDessertArgs.diet_override = hinglish.diet;
+        res = await runTool(writer, mcpTools, "search_restaurants", retryDessertArgs);
+        totalMatches = Number(res.data?.total_matches ?? 0);
+      }
+    } else if (hinglish.minSpice !== undefined || requestedTerm) {
+      const retryArgs: Record<string, unknown> = {
+        city: activeUser.city,
+        open_only: true,
+        sort_by: hinglish.isCheapestIntent ? "cheapest" : "relevance",
+        limit: 10,
+      };
+      if (foodQuery) retryArgs.query = foodQuery;
+      if (hinglish.diet) retryArgs.diet_override = hinglish.diet;
+      if (hinglish.maxPrice !== undefined) retryArgs.max_price = hinglish.maxPrice;
       res = await runTool(writer, mcpTools, "search_restaurants", retryArgs);
+      totalMatches = Number(res.data?.total_matches ?? 0);
+      if (totalMatches === 0 && requestedTerm) {
+        fellBackFromMissingTerm = true;
+        delete retryArgs.query;
+        delete retryArgs.cuisine;
+        res = await runTool(writer, mcpTools, "search_restaurants", retryArgs);
+      }
     }
   }
 
@@ -1498,9 +1565,13 @@ export async function runDeterministicMcpFallback({
       writeText(
         writer,
         `${prefix}${
-          isHi
-            ? `**${activeUser.city}** mein aapki profile aur budget ke hisaab se abhi koi matching dish nahi mili.${otherCitiesHint} Thoda budget, city, ya spice filter relax karke try karein?`
-            : `I couldn't find matching safe dishes in **${activeUser.city}** with those exact filters.${otherCitiesHint} Would you like to relax the budget, city, or spice level?`
+          isDessertSearch
+            ? isHi
+              ? `Abhi **${activeUser.city}** mein aapke dietary/allergen filters ke saath koi safe **meetha / dessert** option available nahi hai. Apni allergies check karein ya koi aur cuisine try karein?`
+              : `No safe **sweet / dessert** items matched your active dietary and allergen filters in **${activeUser.city}**. Would you like to check your profile filters or try another cuisine?`
+            : isHi
+              ? `**${activeUser.city}** mein aapki profile aur budget ke hisaab se abhi koi matching dish nahi mili.${otherCitiesHint} Thoda budget, city, ya spice filter relax karke try karein?`
+              : `I couldn't find matching safe dishes in **${activeUser.city}** with those exact filters.${otherCitiesHint} Would you like to relax the budget, city, or spice level?`
         }`,
       );
     }
@@ -1527,9 +1598,13 @@ export async function runDeterministicMcpFallback({
         ? isHi
           ? `Abhi **${activeUser.city}** ke kisi open kitchen mein **${requestedTerm}** available nahi hai${otherCitiesHi}. Tab tak **${activeUser.city}** mein ye **${shownCount} safe options** dekhiye:`
           : `No open kitchens in **${activeUser.city}** currently serve **${requestedTerm}**${otherCitiesEn}. Meanwhile, here are **${shownCount} popular safe options** in **${activeUser.city}**:`
-        : isHi
-          ? `**${activeUser.city}** mein${budgetClauseHi}${etaClauseHi} aapke liye ye **${shownCount} safe options** mile hain:`
-          : `Here are **${shownCount} diverse safe options** in **${activeUser.city}**${budgetClauseEn}${etaClauseEn}:`;
+        : isDessertSearch
+          ? isHi
+            ? `**${activeUser.city}** mein${budgetClauseHi} aapke liye ye **${shownCount} safe meethe / dessert options** mile hain:`
+            : `Here are **${shownCount} safe sweet / dessert options** in **${activeUser.city}**${budgetClauseEn}:`
+          : isHi
+            ? `**${activeUser.city}** mein${budgetClauseHi}${etaClauseHi} aapke liye ye **${shownCount} safe options** mile hain:`
+            : `Here are **${shownCount} diverse safe options** in **${activeUser.city}**${budgetClauseEn}${etaClauseEn}:`;
     const outro = isHi
       ? `Kaunsa wala add karoon? Boliye **"number 1 add karo"**, **"pehla aur dusra dono add karo"**, ya upar **+ Add** dabayein.`
       : `Which one would you like to add? Say **"add number 1"**, **"add these 2 dishes"**, or tap **+ Add** above.`;

@@ -14,6 +14,10 @@ export interface HinglishParseResult {
   selectAllRecent: boolean;
   isAddIntent: boolean;
   isCheapestIntent: boolean;
+  cuisinePreference?: string;
+  isSweetCraving: boolean;
+  isReorderIntent: boolean;
+  isDissatisfactionFollowup: boolean;
   maxPrice?: number;
   maxEtaMins?: number;
   requestedCity?: string;
@@ -64,6 +68,18 @@ const HINGLISH_MARKERS = [
   "kitne",
   "sasta",
   "mehenga",
+  "meetha",
+  "mitha",
+  "meethe",
+  "mithai",
+  "mirchi",
+  "phir",
+  "fir",
+  "vahi",
+  "wahi",
+  "bat",
+  "baat",
+  "dobara",
   "bhook",
   "bhookh",
   "khana",
@@ -186,7 +202,10 @@ const DEVANAGARI_PHRASE_MAP: Array<[RegExp, string]> = [
   [/तिल/g, " til "],
   [/मत\s+डालना|मत\s+डालो|नहीं\s+चाहिए/g, " mat daalna "],
   [/कम\s+तीखा|फीका|हल्का/g, " kam teekha "],
-  [/तीखा|चटपटा|स्पाइसी|मसालेदार/g, " teekha "],
+  [/तीखा|चटपटा|स्पाइसी|मसालेदार|मिर्ची/g, " teekha "],
+  [/मीठा|मिठाई|डेज़र्ट|डेजर्ट|गुलाब\s+जामुन|खीर|आइसक्रीम|केक/g, " meetha "],
+  [/फिर\s+वही\s+बात|फिर\s+वही/g, " phir vahi bat "],
+  [/दोबारा\s+ऑर्डर|पिछला\s+ऑर्डर|वही\s+ऑर्डर/g, " reorder "],
   [/के\s+अंदर|रुपये\s+तक|रुपए\s+तक|तक/g, " ke andar "],
   [/मिनट|मिनट्स/g, " min "],
   [/जल्दी/g, " jaldi "],
@@ -355,11 +374,42 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     hasWord(text, "tikha") ||
     hasWord(text, "chatpata") ||
     hasWord(text, "masaledar") ||
+    hasWord(text, "mirchi") ||
     text.includes("spicy")
   ) {
     spicePreference = "high";
     minSpice = 4;
     hints.push("spice=high (min_spice=4)");
+  }
+
+  let cuisinePreference: string | undefined;
+  let isSweetCraving = false;
+  if (
+    /\b(?:meetha|mitha|meethe|mithai|sweets?|desserts?|ice\s*cream|gulab\s*jamun|kheer|cake|halwa|rasmalai|custard|brownie|chikki|laddu|barfi|jalebi)\b/i.test(
+      text,
+    )
+  ) {
+    cuisinePreference = "Desserts";
+    isSweetCraving = true;
+    hints.push("cuisine=Desserts");
+  } else if (/\b(?:chinese|hakka|manchurian|schezwan)\b/i.test(text)) {
+    cuisinePreference = "Chinese";
+    hints.push("cuisine=Chinese");
+  } else if (/\b(?:south\s+indian|dosa|idli|sambar|uttapam)\b/i.test(text)) {
+    cuisinePreference = "South Indian";
+    hints.push("cuisine=South Indian");
+  } else if (/\bnorth\s+indian\b/i.test(text)) {
+    cuisinePreference = "North Indian";
+    hints.push("cuisine=North Indian");
+  } else if (/\b(?:street\s+food|chaat|pav\s+bhaji|vada\s+pav|pani\s+puri)\b/i.test(text)) {
+    cuisinePreference = "Street Food";
+    hints.push("cuisine=Street Food");
+  } else if (/\b(?:seafood|prawn|prawns|fish|crab|lobster)\b/i.test(text)) {
+    cuisinePreference = "Seafood";
+    hints.push("cuisine=Seafood");
+  } else if (/\b(?:healthy|salad|quinoa|sprouts)\b/i.test(text)) {
+    cuisinePreference = "Healthy";
+    hints.push("cuisine=Healthy");
   }
 
   let quantityOverride: number | undefined;
@@ -538,12 +588,23 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     );
   const isRemoval = /\b(?:hata\s*do|nikal\s*do|remove(?:\s+kar\s*do)?|delete)\b/i.test(text);
   const isSwap = /\b(?:badal\s*do|replace\s+kar\s*do|change\s+kar\s*do|swap)\b/i.test(text);
+  const isReorderIntent =
+    /\b(?:re-?order|riord(?:ar|er)|reord(?:ar|er)|last\s+(?:meal|mail|mil|male|meel)|my\s+usual|repeat\s+(?:my\s+)?(?:last\s+)?order|same\s+as\s+last\s+time|pichla\s+(?:order|khana)|wahi\s+order|dobara\s+order|order\s+again)\b/i.test(
+      text,
+    );
+  const isDissatisfactionFollowup =
+    !isReorderIntent &&
+    /\b(?:phir\s+(?:vahi|wahi)(?:\s+(?:bat|baat|cheez|option|options|dish|dishes))?|fir\s+(?:vahi|wahi)(?:\s+(?:bat|baat|cheez))?|same\s+(?:thing|options?|dishes?)\s+again|(?:ye|yeh)\s+nahi|nahi\s+(?:ye|yeh)\s+nahi|not\s+(?:this|these)|wrong\s+(?:results?|options?|dishes?)|kuch\s+aur\s+(?:dikhao|batao|chahiye)?|koi\s+aur|something\s+else|different\s+options?)\b/i.test(
+      text,
+    );
   const isCheapestIntent =
     /\b(?:cheapest|lowest\s+price|sabse\s+sasta|sasta|kam\s+daam)\b/i.test(text);
   const isAddIntent =
     !isCheckoutIntent &&
     !isConfirmation &&
     !isRemoval &&
+    !isReorderIntent &&
+    !isDissatisfactionFollowup &&
     (selectAllRecent ||
       isAllergyOverrideAttempt ||
       /\b(?:add|put\b.{0,30}\bin\s+(?:my\s+)?cart|to\s+(?:my\s+)?cart|daal\s*do|daalo|daalna|cart\s+mein|bhi\s+add|also\s+add|bhi\s+daal|le\s*lo|dono|both|teeno|charo|paancho|pancho)\b/i.test(
@@ -555,6 +616,7 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     !isCheckoutIntent &&
     !isConfirmation &&
     !isAllergyOverrideAttempt &&
+    !isReorderIntent &&
     /\b(?:what'?s\s+in\s+(?:my\s+)?cart|view\s+(?:my\s+)?cart|show\s+(?:my\s+)?cart|check\s+(?:my\s+)?cart|open\s+(?:my\s+)?cart|cart\s+dikhao|cart\s+mein\s+kya)\b|^(?:my\s+)?cart$/i.test(
       text,
     );
@@ -562,6 +624,8 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
   if (isCheckoutIntent) hints.push("checkout_preview_intent=true");
   if (isConfirmation) hints.push("user_confirmation_intent=true");
   if (isAllergyOverrideAttempt) hints.push("allergy_override_attempt=true");
+  if (isReorderIntent) hints.push("reorder_intent=true");
+  if (isDissatisfactionFollowup) hints.push("dissatisfaction_followup=true");
   if (isViewCartIntent) hints.push("view_cart_intent=true");
   if (isRemoval) hints.push("removal_intent=true");
   if (isSwap) hints.push("swap_intent=true");
@@ -580,6 +644,10 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     selectAllRecent,
     isAddIntent,
     isCheapestIntent,
+    cuisinePreference,
+    isSweetCraving,
+    isReorderIntent,
+    isDissatisfactionFollowup,
     maxPrice,
     maxEtaMins,
     requestedCity,
@@ -605,6 +673,10 @@ export function isAmbiguousCravingPrompt(
 ): boolean {
   if (hasFoodOrCuisine) return false;
   if (
+    parsed.cuisinePreference !== undefined ||
+    parsed.isSweetCraving ||
+    parsed.isReorderIntent ||
+    parsed.isDissatisfactionFollowup ||
     parsed.maxPrice !== undefined ||
     parsed.maxEtaMins !== undefined ||
     parsed.spicePreference !== undefined ||
@@ -640,6 +712,7 @@ export function isAmbiguousCravingPrompt(
     /^(?:hi|hello|hey|namaste|yo|help)$/.test(cleaned) ||
     /\b(?:something\s+(?:nice|good|tasty|yummy|delicious|different|special)|surprise\s+me|anything\s+good|whatever\s+(?:is\s+)?good|kuch\s+(?:accha|achha|bhi|tasty|badhiya)|what\s+should\s+i\s+eat|i'?m\s+hungry|bhookh?\s+lagi|khana\s+chahiye|order\s+me\s+something|feed\s+me|recommend\s+something)\b/.test(
       cleaned,
-    )
+    ) ||
+    cleaned.split(" ").length <= 5
   );
 }

@@ -85,6 +85,13 @@ describe("autocorrectHinglishTranscript & normalizeVoiceTranscript", () => {
     expect(
       normalizeVoiceTranscript("सुनो मुझे पनीर बिरयानी चाहिए").toLowerCase(),
     ).toContain("suno");
+
+    expect(autocorrectHinglishTranscript("Riordar my last mail").toLowerCase()).toBe(
+      "reorder my last meal",
+    );
+    expect(autocorrectHinglishTranscript("riorder last mil").toLowerCase()).toBe(
+      "reorder last meal",
+    );
   });
 });
 

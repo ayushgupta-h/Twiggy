@@ -309,6 +309,21 @@ export async function POST(req: Request) {
               auth.user,
             ).ok;
           })();
+          const forceDirectReorder = hinglish.isReorderIntent;
+          const forceDirectFollowupClarify = Boolean(
+            hinglish.isDissatisfactionFollowup &&
+              !hinglish.cuisinePreference &&
+              hinglish.maxPrice === undefined &&
+              hinglish.spicePreference === undefined &&
+              !extractExplicitRequestedDishPhrase(latestText),
+          );
+          const forceDirectDessertSearch = Boolean(
+            hinglish.isSweetCraving &&
+              !hinglish.isAddIntent &&
+              !hinglish.isCheckoutIntent &&
+              !forceDirectConfirm &&
+              !forceDirectUnsafeGuardrail,
+          );
           const forceDirectEtaSearch = Boolean(
             hinglish.maxEtaMins !== undefined &&
               !forceDirectConfirm &&
@@ -323,6 +338,9 @@ export async function POST(req: Request) {
             forceDirectCitySwitch ||
             forceDirectBulkAdd ||
             forceDirectUnsafeGuardrail ||
+            forceDirectReorder ||
+            forceDirectFollowupClarify ||
+            forceDirectDessertSearch ||
             forceDirectEtaSearch
           ) {
             await runDeterministicMcpFallback({

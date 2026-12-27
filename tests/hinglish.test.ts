@@ -247,4 +247,22 @@ describe("QA fixes: ETA extraction, affirmative confirmation, and add vs view_ca
     expect(parseHinglishIntent("remove the coke").isRemoval).toBe(true);
     expect(parseHinglishIntent("remove the coke").isAddIntent).toBe(false);
   });
+
+  it("maps Hinglish sweet/spicy cravings, voice-typo reorders, and vague follow-ups", () => {
+    const sweet = parseHinglishIntent("Mujhe kuch meetha khana hai");
+    expect(sweet.cuisinePreference).toBe("Desserts");
+    expect(sweet.isSweetCraving).toBe(true);
+
+    const mirchi = parseHinglishIntent("kuch mirchi wala khana");
+    expect(mirchi.spicePreference).toBe("high");
+    expect(mirchi.minSpice).toBe(4);
+
+    const reorder = parseHinglishIntent("Riordar my last mail");
+    expect(reorder.isReorderIntent).toBe(true);
+    expect(reorder.isAddIntent).toBe(false);
+
+    const followup = parseHinglishIntent("Phir vahi bat");
+    expect(followup.isDissatisfactionFollowup).toBe(true);
+    expect(followup.isAddIntent).toBe(false);
+  });
 });

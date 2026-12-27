@@ -561,9 +561,6 @@ export async function searchRestaurants(
     }
 
     const wrappedDesc = wrapUntrustedCatalogText(r.description);
-    if (wrappedDesc.injection_sanitized) {
-      injectionCount += 1;
-    }
 
     const rankedSafeDishes = deduplicateAndRankRestaurantDishes(
       dishesWithEta.map(({ dish, eta }) => ({
@@ -607,11 +604,6 @@ export async function searchRestaurants(
     });
   }
 
-  if (injectionCount > 0) {
-    warnings.push(
-      `Sanitized prompt-injection text in ${injectionCount} restaurant description(s).`,
-    );
-  }
   if (closedMatches.length > 0) {
     warnings.push(
       `${closedMatches.length} matching closed restaurant(s) surfaced as non-orderable.`,
@@ -642,6 +634,13 @@ export async function searchRestaurants(
       : results;
 
   const slicedRestaurants = orderableResults.slice(0, limit);
+  // Count prompt-injection warnings ONLY for restaurants actually returned in the response
+  injectionCount = slicedRestaurants.filter((r) => r.description.injection_sanitized).length;
+  if (injectionCount > 0) {
+    warnings.push(
+      `Sanitized prompt-injection text in ${injectionCount} restaurant description(s).`,
+    );
+  }
   const singleRestaurantFocused = Boolean(
     queryLower &&
       slicedRestaurants.some(
