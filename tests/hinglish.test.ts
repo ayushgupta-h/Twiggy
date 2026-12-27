@@ -431,4 +431,11 @@ describe("checkout and place-order voice typo routing", () => {
       expect(isAmbiguousCravingPrompt(phrase, parsed, false, true), phrase).toBe(false);
     }
   });
+
+  it("routes all normalized voice transcript regression examples to their exact intents", () => {
+    expect(parseHinglishIntent("Nahi kainsil kar do").isCancelOrderIntent).toBe(true);
+    expect(parseHinglishIntent("Check aaut the aardar").isCheckoutIntent).toBe(true);
+    expect(parseHinglishIntent("Mujhe mera kard dikhao").isViewCartIntent).toBe(true);
+    expect(parseHinglishIntent("Riordar my last mail").isReorderIntent).toBe(true);
+  });
 });

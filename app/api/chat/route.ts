@@ -29,6 +29,7 @@ import {
   wrapMcpToolsWithTrace,
   type McpTraceEvent,
 } from "@/src/domain/mcp-trace";
+import { normalizeVoiceTranscript } from "@/src/domain/transliterate";
 import { authenticateRequest } from "@/src/services/auth-service";
 import {
   findMatchingDishForGuardrailCheck,
@@ -91,6 +92,24 @@ function normalizeConsecutiveUserMessages(messages: readonly UIMessage[]): UIMes
   return out;
 }
 
+function normalizeLatestUserMessage(messages: UIMessage[]): UIMessage[] {
+  const out = [...messages];
+  for (let i = out.length - 1; i >= 0; i--) {
+    const msg = out[i];
+    if (msg?.role !== "user") continue;
+    out[i] = {
+      ...msg,
+      parts: msg.parts.map((part) =>
+        part.type === "text" && typeof part.text === "string"
+          ? { ...part, text: normalizeVoiceTranscript(part.text) }
+          : part,
+      ),
+    };
+    break;
+  }
+  return out;
+}
+
 function formatUpstreamError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err ?? "");
   if (/429|rate limit|free-models-per-day/i.test(raw)) {
@@ -119,8 +138,10 @@ export async function POST(req: Request) {
   }
 
   const rawMessages = body.messages ?? [];
-  const normalizedMessages = normalizeConsecutiveUserMessages(rawMessages);
-  const latestText = extractLatestUserText(rawMessages);
+  const normalizedMessages = normalizeLatestUserMessage(
+    normalizeConsecutiveUserMessages(rawMessages),
+  );
+  const latestText = normalizeVoiceTranscript(extractLatestUserText(rawMessages));
   const hinglish = parseHinglishIntent(latestText);
 
   // Strict scope guard: refuse clearly off-topic requests immediately with ZERO MCP tool calls.

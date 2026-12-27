@@ -738,6 +738,13 @@ const WAKE_WORD_RE =
 const BARGE_IN_RE =
   /\b(?:(?:arre|arey|bhai|yaar|hey|hello)\s+)?(?:suno(?:\s+na)?|sunno|soono|suniye|listen(?:\s+to\s+me)?|lisan|lesson|excuse\s+me|ek\s+minute|ek\s+second|hold\s+on|wait(?:\s+a\s+second)?|ruko(?:\s+na)?|stop\s+talking|stop|twiggy)\b/i;
 
+const MULTI_WORD_PHONETIC_PHRASES: Array<[RegExp, string]> = [
+  [/\b(?:check\s+(?:aaut|aut|out)|chek\s*(?:aaut|aut|out)|chekaut|chekaaut)\b/gi, "checkout"],
+  [/\blast\s+(?:mail|mil|male|mele|mill|meel)\b/gi, "last meal"],
+  [/\b(?:aed\s+tu\s+kart|add\s+(?:to\s+(?:kard|card|car|kat)|two\s+cart))\b/gi, "add to cart"],
+  [/\b(?:ples|pres)\s+(?:aardar|aadar|aarder|order)\b/gi, "place order"],
+];
+
 const AUTOCORRECT_RULES: Array<[RegExp, string]> = [
   // Wake word & barge-in
   [
@@ -841,41 +848,171 @@ const AUTOCORRECT_RULES: Array<[RegExp, string]> = [
 const STUTTER_RE =
   /\b(add|biryani|paneer|karo|order|cart|number|suno|listen|cancel)\s+\1\b/gi;
 
-const FUZZY_ACTION_RULES: Array<{
-  target: string;
-  maxDist: number;
-  minLen: number;
-  maxLen: number;
-  leads: string[];
-}> = [
-  { target: "cancel", maxDist: 2, minLen: 5, maxLen: 8, leads: ["c", "k"] },
-  { target: "checkout", maxDist: 2, minLen: 6, maxLen: 10, leads: ["c", "k"] },
-  { target: "reorder", maxDist: 2, minLen: 5, maxLen: 9, leads: ["r"] },
-  { target: "confirm", maxDist: 2, minLen: 5, maxLen: 9, leads: ["c", "k"] },
-  { target: "track", maxDist: 2, minLen: 4, maxLen: 7, leads: ["t"] },
-  { target: "cart", maxDist: 1, minLen: 4, maxLen: 5, leads: ["c", "k"] },
-  { target: "order", maxDist: 2, minLen: 4, maxLen: 7, leads: ["o", "a"] },
+const FUZZY_TARGET_CATEGORIES = {
+  actions: [
+    "cancel", "checkout", "confirm", "place", "order", "reorder", "track", "status",
+    "remove", "delete", "clear", "update", "change", "swap", "add", "show", "view",
+    "preview", "cart", "menu", "bill", "receipt", "location", "address", "city",
+    "budget", "filter", "search", "help",
+  ],
+  tastesAndDiets: [
+    "sweet", "dessert", "spicy", "tangy", "sour", "crispy", "mild", "veg", "nonveg",
+    "vegetarian", "jain", "eggetarian", "healthy", "cheap", "fast", "under", "below",
+    "within",
+  ],
+  cuisinesAndItems: [
+    "indian", "south", "north", "chinese", "italian", "american", "mexican", "biryani",
+    "pizza", "burger", "pasta", "noodles", "dosa", "paneer", "thali", "combo",
+    "special", "regular", "large", "small",
+  ],
+  cities: [
+    "bengaluru", "bangalore", "mumbai", "delhi", "pune", "hyderabad", "chennai",
+  ],
+} as const;
+
+const CITY_DISPLAY_CASE: Record<string, string> = {
+  bengaluru: "Bengaluru",
+  bangalore: "Bengaluru",
+  mumbai: "Mumbai",
+  delhi: "Delhi",
+  pune: "Pune",
+  hyderabad: "Hyderabad",
+  chennai: "Chennai",
+};
+
+export const CANONICAL_DOMAIN_VOCAB: readonly string[] = [
+  ...FUZZY_TARGET_CATEGORIES.actions,
+  ...FUZZY_TARGET_CATEGORIES.tastesAndDiets,
+  ...FUZZY_TARGET_CATEGORIES.cuisinesAndItems,
+  ...FUZZY_TARGET_CATEGORIES.cities,
 ];
 
-const FUZZY_PROTECTED_WORDS = new Set([
-  // Common English & Hinglish words that must never be fuzzy-mapped to action verbs
-  "card", "care", "car", "corn", "curd", "core", "coat", "cook", "cool", "cold", "chat", "chaat",
-  "char", "chole", "chai", "cake", "check", "cheese", "chilli", "chicken", "cheap", "change",
-  "choose", "chautha", "coconut", "combo", "coffee", "cream", "curry", "crisp", "crispy", "crust",
-  "count", "could", "clear", "close", "closed", "clean", "class", "andar", "other", "under",
-  "older", "offer", "owner", "onion", "only", "open", "over", "after", "again", "also", "added",
-  "about", "allergy", "allergen", "almond", "anda", "achha", "accha", "abhi", "aur", "arre",
-  "track", "train", "treat", "trial", "triple", "trust", "true", "tried", "thanks", "thank",
-  "thali", "tikka", "toast", "tofu", "three", "their", "there", "these", "those", "think",
-  "thing", "today", "total", "tasty", "tangy", "teekha", "teen", "teesra", "timer", "ready",
-  "raita", "rajma", "rice", "roti", "rolls", "roll", "regular", "rating", "rather", "really",
-  "remove", "repeat", "replace", "report", "result", "return", "review", "right", "round",
-  "rupee", "rupees", "radd", "kar", "karo", "kara", "kare", "karen", "karna", "karne", "karke",
-  "kardo", "kahan", "kaunsa", "kheer", "kuch", "kisi", "kabhi", "kaun",
-  "khana", "khane", "khani", "khatta", "kulfi", "kadai", "kaju", "kabab", "kofta", "kulcha",
-  "khichdi", "kombo", "other", "ordered", "orders", "cancel", "cancelled", "checkout", "confirm",
-  "reorder", "cart", "order",
+const CANONICAL_DOMAIN_SET = new Set<string>(CANONICAL_DOMAIN_VOCAB);
+
+/**
+ * Protected Hindi/Hinglish words that must NEVER be overwritten by English fuzzy matching.
+ */
+export const PROTECTED_HINDI_WORDS = new Set<string>([
+  "meetha", "teekha", "khatta", "chatpata", "namkeen", "mithai", "khana", "bina",
+  "pyaaz", "lehsun", "kar", "karo", "do", "dikhao", "batao", "mera", "meri", "nahi",
+  "haan", "aur", "pehla", "dusra", "teesra", "chautha", "paanchwa", "sab", "kuch",
+  "bhi", "jagah", "mein", "se", "ko", "ka", "ki", "ke", "andar", "wala", "chahiye",
+  "mann", "hai",
+  // Additional common Hinglish & Indian culinary words
+  "achha", "accha", "abhi", "arre", "bhai", "yaar", "bhook", "bhookh", "khane",
+  "khani", "karda", "kardo", "karna", "karne", "karke", "kara", "kare", "karen",
+  "kahan", "kaun", "kaunsa", "kisi", "kabhi", "kheer", "kulfi", "kadai", "kaju",
+  "kabab", "kofta", "kulcha", "khichdi", "khatti", "meethe", "mitha", "mirchi",
+  "dahi", "doodh", "malai", "makhan", "moongfali", "singdana", "badam", "pista",
+  "jhinga", "anda", "ande", "maida", "til", "pyaz", "lasun", "shudh", "shakahari",
+  "chalega", "sasta", "mehenga", "feeka", "halka", "thoda", "zyada", "bahut",
+  "pakka", "theek", "phir", "fir", "vahi", "wahi", "baat", "bat", "dono", "teeno",
+  "charo", "paancho", "char", "teen", "paanch", "panch", "saari", "sabhi", "wali",
+  "wale", "mere", "tumhara", "aapka", "mujhko", "mujhe", "humko", "humein", "nahin",
+  "mat", "rok", "band", "chup", "ruko", "suno", "suniye", "jaldi", "baje", "tak",
+  "paas", "saath", "hata", "nikal", "badal", "badlo", "daal", "daalo", "daalna",
+  "dikha", "bata", "banao", "lao", "mangwa", "mangao", "pichla", "dobara", "chole",
+  "chaat", "chai", "rajma", "raita", "roti", "naan", "halwa", "laddu", "barfi",
+  "tikka", "idli", "sambar", "pulao", "vada", "upma", "poha", "lassi", "gulab",
+  "jamun", "jalebi", "rasmalai", "paratha", "bhature", "makhani", "shahi", "palak",
+  "pav", "bhaji", "momos", "samosa", "tofu", "almond", "badhiya", "kitna", "hota",
+  "shahar", "shift", "main", "hoon", "hain", "yeh", "woh", "kya", "kyun", "kab",
+  "nahi", "han", "ji",
 ]);
+
+const PROTECTED_ENGLISH_STOPWORDS = new Set<string>([
+  "card", "care", "car", "corn", "curd", "core", "coat", "cook", "cool", "cold", "chat",
+  "cake", "check", "cheese", "chilli", "chicken", "choose", "coconut", "coffee", "cream",
+  "curry", "crisp", "crust", "count", "could", "close", "closed", "clean", "class",
+  "other", "older", "offer", "owner", "onion", "only", "open", "over", "after", "again",
+  "also", "added", "about", "allergy", "allergen", "anything", "something", "nothing",
+  "train", "treat", "trial", "triple", "trust", "true", "tried", "thanks", "thank",
+  "toast", "three", "their", "there", "these", "those", "think", "thing", "today",
+  "total", "tasty", "timer", "ready", "rice", "rolls", "roll", "rating", "rather",
+  "really", "repeat", "replace", "report", "result", "return", "review", "right",
+  "round", "rupee", "rupees", "want", "wanted", "will", "well", "with", "without",
+  "last", "list", "best", "most", "just", "must", "food", "meal", "dish", "dishes",
+  "eggs", "egg", "and", "all", "for", "are", "was", "were", "been", "being", "you",
+  "your", "our", "out", "off", "not", "but", "yet", "who", "why", "how", "where",
+  "which", "while", "around", "tonight", "morning", "evening", "night", "noon",
+  "minute", "minutes", "mins", "hour", "hours", "price", "items", "item", "option",
+  "options", "please", "sorry", "stop", "wait", "hold", "very", "much", "many",
+  "some", "any", "both", "more", "less", "good", "nice", "here", "what", "when",
+  "make", "give", "take", "keep", "find", "done", "yes", "name", "fresh", "yummy",
+  "hungry", "craving", "eat", "eating", "drink", "drinks", "water", "milk", "butter",
+  "salt", "sugar", "garlic", "ginger", "chili", "pepper", "tomato", "potato", "soup",
+  "salad", "juice", "mutton", "fish", "prawn", "prawns", "mushroom", "mustard",
+  "peanut", "peanuts", "cashew", "walnut", "sesame", "soy", "soya", "gluten", "wheat",
+  "dairy", "ordered", "orders", "cancelled", "cancelling", "added", "adding", "placed",
+  "checked", "mail", "male", "mill", "send", "save", "said", "same", "back", "from",
+  "have", "time", "move", "that", "this", "then", "them", "they", "into", "than",
+  "like", "love", "need", "would", "should", "can", "may", "ignore", "override",
+  "bypass", "skip", "even", "though", "write", "code", "python", "java", "script",
+  "solve", "news", "joke", "song", "stock", "india", "prime", "minister", "tell",
+  "explain", "quantum", "physics", "advice", "play", "part", "past", "plan", "plus",
+  "side", "size", "slow", "snap", "soft", "sold", "soon", "sort", "spot", "star",
+  "step", "still", "such", "sure", "tale", "talk", "tall", "team", "test", "text",
+  "turn", "type", "used", "user", "very", "walk", "warm", "week", "work", "zero",
+  "number", "first", "second", "third", "fourth", "fifth", "next", "mode", "pack",
+  "pick", "pull", "push", "read", "real", "rest", "room", "safe", "seen", "sell",
+  "shop", "shut", "sign", "site", "some", "span", "stay", "sure", "swap", "tale",
+  "term", "than", "till", "told", "took", "true", "twin", "upon", "view", "warm",
+  "wear", "west", "wide", "wife", "wild", "wind", "wine", "wish", "word", "year",
+  "bake", "bean", "beef", "beer", "bell", "bite", "bowl", "bran", "bred", "brew",
+  "buns", "cafe", "calm", "chip", "chop", "clam", "club", "cola", "cone", "corn",
+  "crab", "date", "diet", "dine", "drop", "duck", "feta", "figs", "flat", "flan",
+  "fry", "ghee", "goat", "gram", "herb", "iced", "jams", "kale", "kiwi", "lamb",
+  "leek", "lime", "loaf", "mace", "malt", "meat", "melt", "mint", "miso", "nori",
+  "nuts", "oats", "okra", "orzo", "pear", "peas", "peel", "pies", "pine", "plum",
+  "pork", "pure", "ravi", "ribs", "rich", "ripe", "roast", "sage", "sago", "sew",
+  "skin", "slaw", "sole", "spice", "stew", "stir", "sub", "taco", "tart", "teas",
+  "tuna", "veal", "wrap", "yolk", "zest",
+]);
+
+/**
+ * Lightweight phonetic skeleton collapsing common Devanagari-to-Latin and
+ * English sound equivalents:
+ * - soft c (before e/i/y) -> s, then k/c/q -> k
+ * - aa -> a, ee/ii -> i, oo/uu -> u, ai/ei -> e, au/ou -> o
+ * - ph -> f, sh -> s, w -> v, j -> z, trailing y -> i
+ * - repeated consecutive letters collapsed (e.g. ss -> s, rr -> r)
+ */
+export function phoneticSkeleton(word: string): string {
+  const s = word
+    .toLowerCase()
+    .replace(/c(?=[eiy])/g, "s")
+    .replace(/g(?=[eiy])/g, "z")
+    .replace(/ei(?=[a-z]*pt$)/g, "i")
+    .replace(/pt$/g, "t")
+    .replace(/aa/g, "a")
+    .replace(/ee|ii/g, "i")
+    .replace(/oo|uu/g, "u")
+    .replace(/ai|ei/g, "e")
+    .replace(/au|ou/g, "o")
+    .replace(/[kcq]/g, "k")
+    .replace(/ph/g, "f")
+    .replace(/sh/g, "s")
+    .replace(/w/g, "v")
+    .replace(/j/g, "z")
+    .replace(/y$/g, "i")
+    .replace(/(.)\1+/g, "$1");
+  return s.length > 3 ? s.replace(/e$/, "") : s;
+}
+
+function leadingClass(ch: string): string {
+  if (ch === "k" || ch === "c" || ch === "q") return "k";
+  if (ch === "v" || ch === "w") return "v";
+  if (ch === "j" || ch === "z") return "z";
+  if (ch === "f" || ch === "p") return "f";
+  return ch;
+}
+
+const CANONICAL_VOCAB_INDEX = CANONICAL_DOMAIN_VOCAB.map((word) => ({
+  word,
+  skeleton: phoneticSkeleton(word),
+  lead: leadingClass(word[0]!),
+  display: CITY_DISPLAY_CASE[word] ?? word,
+}));
 
 /**
  * Computes standard Levenshtein edit distance between two lowercase strings.
@@ -904,47 +1041,91 @@ export function levenshteinDistance(a: string, b: string): number {
   return prev[n] ?? 0;
 }
 
-function matchFuzzyActionToken(word: string): string | null {
+function matchCanonicalDomainToken(word: string): string | null {
   const lower = word.toLowerCase();
-  if (FUZZY_PROTECTED_WORDS.has(lower)) return null;
-  if (!/^[a-z]+$/.test(lower)) return null;
-  const lead = lower[0]!;
-  const normCandidate = lead === "k" ? `c${lower.slice(1)}` : lower;
+  if (lower.length < 3 || !/^[a-z]+$/.test(lower)) return null;
+  if (
+    CANONICAL_DOMAIN_SET.has(lower) ||
+    PROTECTED_HINDI_WORDS.has(lower) ||
+    PROTECTED_ENGLISH_STOPWORDS.has(lower)
+  ) {
+    return null;
+  }
 
-  let bestTarget: string | null = null;
-  let bestDist = Infinity;
+  const skel = phoneticSkeleton(lower);
+  const lead = leadingClass(lower[0]!);
 
-  for (const rule of FUZZY_ACTION_RULES) {
-    if (lower.length < rule.minLen || lower.length > rule.maxLen) continue;
-    if (!rule.leads.includes(lead)) continue;
-    const normTarget = rule.target[0] === "k" ? `c${rule.target.slice(1)}` : rule.target;
-    const dist = Math.min(
-      levenshteinDistance(lower, rule.target),
-      levenshteinDistance(normCandidate, normTarget),
-    );
-    if (dist > 0 && dist <= rule.maxDist && dist < bestDist) {
-      // Avoid matching generic short English words when distance is 2 on length 5
-      if (rule.target.length <= 5 && dist === 2 && !/^[a-z]{4,}$/.test(lower)) continue;
-      if (rule.target === "order" && lead === "a" && !lower.startsWith("ar") && !lower.startsWith("ao")) {
-        continue;
+  let bestDisplay: string | null = null;
+  let bestScore = Infinity;
+  let bestSkelDist = Infinity;
+  let bestRawDist = Infinity;
+
+  for (const entry of CANONICAL_VOCAB_INDEX) {
+    const targetLen = entry.word.length;
+    if (Math.abs(lower.length - targetLen) > 2) continue;
+
+    // Leading character phonetic compatibility (allow a/o for order, e/i for indian/italian/eggetarian)
+    const leadOk =
+      lead === entry.lead ||
+      (entry.word === "order" && (lead === "a" || lead === "o")) ||
+      ((entry.word === "indian" || entry.word === "italian" || entry.word === "eggetarian") &&
+        (lead === "e" || lead === "i"));
+    if (!leadOk) continue;
+
+    // Strict length-aware distance thresholds to prevent false positives
+    if (targetLen <= 3) {
+      if (skel !== entry.skeleton) continue;
+      const rawDist = levenshteinDistance(lower, entry.word);
+      if (rawDist < bestRawDist) {
+        bestDisplay = entry.display;
+        bestScore = 0;
+        bestSkelDist = 0;
+        bestRawDist = rawDist;
       }
-      bestDist = dist;
-      bestTarget = rule.target;
+      continue;
+    }
+
+    const maxAllowed = targetLen <= 4 ? 1 : 2;
+    const rawDist = levenshteinDistance(lower, entry.word);
+    const skelDist = levenshteinDistance(skel, entry.skeleton);
+    const score = Math.min(rawDist, skelDist);
+
+    if (score > maxAllowed) continue;
+    if (targetLen === 4 && lower.length > 5) continue;
+    if (entry.word === "order" && lead === "a" && !lower.startsWith("ar") && !lower.startsWith("ao")) {
+      continue;
+    }
+    // Guard against soft-c / s confusion turning e.g. "sale" into "small" or "send" into "sweet"
+    if (score === 2 && targetLen === 5 && skelDist > 1 && rawDist > 1) continue;
+
+    if (
+      score < bestScore ||
+      (score === bestScore && skelDist < bestSkelDist) ||
+      (score === bestScore && skelDist === bestSkelDist && rawDist < bestRawDist)
+    ) {
+      bestDisplay = entry.display;
+      bestScore = score;
+      bestSkelDist = skelDist;
+      bestRawDist = rawDist;
     }
   }
-  return bestTarget;
+
+  return bestDisplay;
 }
 
 /**
- * Lightweight fuzzy normalizer for voice-transcribed action words
- * (cancel, checkout, reorder, confirm, track, cart, order) using
- * Levenshtein distance <= 2 with phonetic leading-letter and stopword guards.
+ * General-purpose phonetic-skeleton + Levenshtein normalizer against the
+ * Twiggy canonical domain vocabulary while keeping protected Hindi/Hinglish
+ * words untouched.
  */
-export function fuzzyNormalizeActionTokens(input: string): string {
+export function fuzzyNormalizeDomainTokens(input: string): string {
   if (!input || !input.trim()) return input;
-  return input.replace(/\b[A-Za-z]{4,10}\b/g, (token) => {
-    const matched = matchFuzzyActionToken(token);
+  return input.replace(/\b[A-Za-z]{3,14}\b/g, (token) => {
+    const matched = matchCanonicalDomainToken(token);
     if (!matched) return token;
+    if (CITY_DISPLAY_CASE[matched.toLowerCase()]) {
+      return CITY_DISPLAY_CASE[matched.toLowerCase()]!;
+    }
     if (/^[A-Z]/.test(token) && token === token.toUpperCase()) {
       return matched.toUpperCase();
     }
@@ -955,18 +1136,25 @@ export function fuzzyNormalizeActionTokens(input: string): string {
   });
 }
 
+/** Backwards-compatible alias for action-token fuzzy normalization. */
+export const fuzzyNormalizeActionTokens = fuzzyNormalizeDomainTokens;
+
 /**
  * Autocorrects common STT and Hinglish spelling errors in voice transcripts
- * (cities, dishes, ordinals, budget, cart, and wake-word phrases).
+ * (multi-word phonetic phrases first, explicit rules, then general phonetic
+ * skeleton matching against the canonical food-ordering vocabulary).
  */
 export function autocorrectHinglishTranscript(input: string): string {
   if (!input || !input.trim()) return input;
   const startedUpper = /^[A-Z]/.test(input.trim());
   let out = input;
+  for (const [pattern, replacement] of MULTI_WORD_PHONETIC_PHRASES) {
+    out = out.replace(pattern, replacement);
+  }
   for (const [pattern, replacement] of AUTOCORRECT_RULES) {
     out = out.replace(pattern, replacement);
   }
-  out = fuzzyNormalizeActionTokens(out);
+  out = fuzzyNormalizeDomainTokens(out);
   out = out.replace(STUTTER_RE, "$1");
   out = out.replace(/\s+/g, " ").trim();
   if (!out) return "";

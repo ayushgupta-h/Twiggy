@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseHinglishIntent } from "@/src/domain/hinglish";
 import {
@@ -5,9 +7,12 @@ import {
   detectBargeIn,
   detectWakeWord,
   fuzzyNormalizeActionTokens,
+  fuzzyNormalizeDomainTokens,
   levenshteinDistance,
   normalizeVoiceTranscript,
+  phoneticSkeleton,
   pickBestSpeechAlternative,
+  PROTECTED_HINDI_WORDS,
   transliterateDevanagariToRoman,
 } from "@/src/domain/transliterate";
 
@@ -227,5 +232,49 @@ describe("English-in-Devanagari preservation & pickBestSpeechAlternative", () =>
     expect(
       fuzzyNormalizeActionTokens("chaat char chole butter under meetha teekha khana karo"),
     ).toBe("chaat char chole butter under meetha teekha khana karo");
+  });
+
+  it("runs general-purpose phonetic skeleton normalization across the full domain vocabulary while keeping Hindi words intact", () => {
+    expect(phoneticSkeleton("cancel")).toBe("kansel");
+    expect(phoneticSkeleton("tangi")).toBe(phoneticSkeleton("tangy"));
+
+    // All 5 required regression examples
+    expect(normalizeVoiceTranscript("Nahi kainsil kar do")).toBe("Nahi cancel kar do");
+    expect(normalizeVoiceTranscript("Check aaut the aardar").toLowerCase()).toBe(
+      "checkout the order",
+    );
+    expect(normalizeVoiceTranscript("Mujhe mera kard dikhao")).toBe("Mujhe mera cart dikhao");
+    expect(normalizeVoiceTranscript("Riordar my last mail").toLowerCase()).toBe(
+      "reorder my last meal",
+    );
+    expect(
+      normalizeVoiceTranscript("Amerikan tangi aur meetha teekha khana hai").toLowerCase(),
+    ).toBe("american tangy aur meetha teekha khana hai");
+
+    // Multi-word phonetic phrases + general skeleton fuzzy matches
+    expect(normalizeVoiceTranscript("aed tu kart").toLowerCase()).toBe("add to cart");
+    expect(normalizeVoiceTranscript("ples aardar").toLowerCase()).toBe("place order");
+    expect(fuzzyNormalizeDomainTokens("rimuv stetas risit spaisi desart")).toBe(
+      "remove status receipt spicy dessert",
+    );
+    expect(fuzzyNormalizeDomainTokens("vejeteryan")).toBe("vegetarian");
+
+    // Never overwrites any Protected Hindi word
+    for (const word of PROTECTED_HINDI_WORDS) {
+      expect(fuzzyNormalizeDomainTokens(word), `protected:${word}`).toBe(word);
+    }
+
+    // Zero corruption of protected Hindi words across all 40 dataset intents
+    const intents = JSON.parse(
+      readFileSync(path.resolve(process.cwd(), "data/twiggy_genie_v1/intents.json"), "utf8"),
+    ) as Array<{ id: number | string; text: string }>;
+    for (const intent of intents) {
+      const normalized = normalizeVoiceTranscript(intent.text).toLowerCase();
+      for (const word of intent.text.toLowerCase().match(/[a-z]+/g) ?? []) {
+        if (PROTECTED_HINDI_WORDS.has(word)) {
+          expect(normalized, `intent-${intent.id} kept '${word}'`).toContain(word);
+        }
+      }
+    }
   });
 });
