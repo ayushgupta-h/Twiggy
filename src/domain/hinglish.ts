@@ -24,6 +24,7 @@ export interface HinglishParseResult {
   requestedCity?: string;
   isCityChangeIntent: boolean;
   isCheckoutIntent: boolean;
+  isCancelOrderIntent: boolean;
   isConfirmation: boolean;
   isAllergyOverrideAttempt: boolean;
   isViewCartIntent: boolean;
@@ -340,6 +341,12 @@ export function resolveGuardedToolCity(
   return userCity;
 }
 
+export function extractOrderCode(rawText: string): string | undefined {
+  if (!rawText) return undefined;
+  const m = /\b(TWG-\d+)\b/i.exec(rawText);
+  return m?.[1]?.toUpperCase();
+}
+
 export function isVoiceStopCommand(rawText: string): boolean {
   const normalized = normalizeDevanagariToHinglish(
     normalizeVoiceTranscript(rawText),
@@ -652,11 +659,17 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
 
   const requestedCity = extractTargetCity(rawText);
 
+  const isCancelOrderIntent =
+    /\b(?:cancel|radd)\b|\border\s+(?:mat\s+bhejo|rok\s*do|band\s+kar\s*do|band\s+karo)\b/i.test(
+      text,
+    );
   const isCheckoutIntent =
+    !isCancelOrderIntent &&
     /\b(?:order\s+it(?:\s+now)?|order\s+now|order\s+kar\s*do|order\s+karo|checkout(?:\s+(?:the|my)\s+order|\s+now)?|check\s+out|place\s+(?:the\s+|my\s+)?order|place\s+kar\s*do(?:\s+order(?:\s+ko)?)?|order\s+place\s+kar\s*(?:do|o)|preview\s+(?:my\s+)?order|preview\s+cart|bill\s+bana\s*do)\b/i.test(
       text,
     );
   const isConfirmation =
+    !isCancelOrderIntent &&
     /\b(?:confirm\s+(?:the\s+)?order|confirm\s+and\s+place|place\s+(?:the\s+|my\s+)?order|place\s+kar\s*do(?:\s+order(?:\s+ko)?)?|order\s+place\s+kar\s*do|haan\s+confirm(?:\s+karo|\s+kar\s*do)?|confirm\s+karo|confirm\s+kar\s*do|yes\s*,?\s*confirm|haan\s+order\s+kar\s*do|pakka|haan\s+pakka|confirm\s+high\s+value)\b/i.test(
       text,
     );
@@ -667,10 +680,12 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
   const isRemoval = /\b(?:hata\s*do|nikal\s*do|remove(?:\s+kar\s*do)?|delete)\b/i.test(text);
   const isSwap = /\b(?:badal\s*do|replace\s+kar\s*do|change\s+kar\s*do|swap)\b/i.test(text);
   const isReorderIntent =
+    !isCancelOrderIntent &&
     /\b(?:re-?order|riord(?:ar|er)|reord(?:ar|er)|last\s+(?:meal|mail|mil|male|meel)|my\s+usual|repeat\s+(?:my\s+)?(?:last\s+)?order|same\s+as\s+last\s+time|pichla\s+(?:order|khana)|wahi\s+order|dobara\s+order|order\s+again)\b/i.test(
       text,
     );
   const isDissatisfactionFollowup =
+    !isCancelOrderIntent &&
     !isReorderIntent &&
     /\b(?:phir\s+(?:vahi|wahi)(?:\s+(?:bat|baat|cheez|option|options|dish|dishes))?|fir\s+(?:vahi|wahi)(?:\s+(?:bat|baat|cheez))?|same\s+(?:thing|options?|dishes?)\s+again|(?:ye|yeh)\s+nahi|nahi\s+(?:ye|yeh)\s+nahi|not\s+(?:this|these)|wrong\s+(?:results?|options?|dishes?)|kuch\s+aur\s+(?:dikhao|batao|chahiye)?|koi\s+aur|something\s+else|different\s+options?)\b/i.test(
       text,
@@ -680,6 +695,7 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
   const isWhatAddedQuery =
     /\b(?:kya\s+(?:kya\s+)?add\s+kiya|what\s+did\s+i\s+add)\b/i.test(text);
   const isAddIntent =
+    !isCancelOrderIntent &&
     !isCheckoutIntent &&
     !isConfirmation &&
     !isRemoval &&
@@ -717,6 +733,7 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
   const cartNoun = "(?:cart|kard|card|kart|caart|bag|basket)";
   const viewVerb = "(?:view|show|check|open|see|dikhao|dikha|batao|bata|dekhna|kya|what'?s)";
   const isViewCartIntent =
+    !isCancelOrderIntent &&
     !isAddIntent &&
     !isRemoval &&
     !isCheckoutIntent &&
@@ -730,6 +747,7 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
       /\bmera\s+order\s+(?:dikhao|dikha|batao|bata|dekhna|check|show|view)\b/i.test(text) ||
       new RegExp(`^(?:my\\s+|mera\\s+)?${cartNoun}$`, "i").test(text.trim()));
 
+  if (isCancelOrderIntent) hints.push("cancel_order_intent=true");
   if (isCheckoutIntent) hints.push("checkout_preview_intent=true");
   if (isConfirmation) hints.push("user_confirmation_intent=true");
   if (isAllergyOverrideAttempt) hints.push("allergy_override_attempt=true");
@@ -762,6 +780,7 @@ export function parseHinglishIntent(rawText: string): HinglishParseResult {
     requestedCity,
     isCityChangeIntent,
     isCheckoutIntent,
+    isCancelOrderIntent,
     isConfirmation,
     isAllergyOverrideAttempt,
     isViewCartIntent,
@@ -779,9 +798,11 @@ export function isAmbiguousCravingPrompt(
   rawText: string,
   parsed: HinglishParseResult,
   hasFoodOrCuisine: boolean,
+  hasActiveOrder = false,
 ): boolean {
   if (hasFoodOrCuisine) return false;
   if (
+    parsed.isCancelOrderIntent ||
     parsed.cuisinePreference !== undefined ||
     parsed.isSweetCraving ||
     parsed.isReorderIntent ||
@@ -813,7 +834,13 @@ export function isAmbiguousCravingPrompt(
     .trim();
 
   if (!cleaned) return true;
-  if (/\b(?:track|status|reorder|last\s+meal|usual|pichla\s+order|wahi\s+order|cart)\b/.test(cleaned)) {
+  if (/\b(?:track|status|reorder|last\s+meal|usual|pichla\s+order|wahi\s+order|cart|cancel)\b/.test(cleaned)) {
+    return false;
+  }
+  if (
+    hasActiveOrder &&
+    /\b(?:nahi|no|nope|mat|cancel|order|stop|rok|band)\b/.test(cleaned)
+  ) {
     return false;
   }
 
@@ -886,6 +913,7 @@ export function isOffTopicQuery(
       parsed.requestedCity !== undefined ||
       parsed.isCityChangeIntent ||
       parsed.isCheckoutIntent ||
+      parsed.isCancelOrderIntent ||
       parsed.isConfirmation ||
       parsed.isAllergyOverrideAttempt ||
       parsed.isViewCartIntent ||

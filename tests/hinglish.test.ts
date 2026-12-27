@@ -413,4 +413,22 @@ describe("checkout and place-order voice typo routing", () => {
       expect(parsed.isCheckoutIntent, phrase).toBe(true);
     }
   });
+
+  it("routes phonetic cancel commands to isCancelOrderIntent and suppresses food greetings", () => {
+    for (const phrase of [
+      "Nahi kainsil kar do",
+      "Mera order kainsil kar do",
+      "order kensil karo",
+      "order radd kar do",
+      "cancel TWG-5030",
+      "नहीं कैंसिल कर दो",
+    ]) {
+      const parsed = parseHinglishIntent(phrase);
+      expect(parsed.isCancelOrderIntent, phrase).toBe(true);
+      expect(parsed.isCheckoutIntent, phrase).toBe(false);
+      expect(parsed.isViewCartIntent, phrase).toBe(false);
+      expect(parsed.isAddIntent, phrase).toBe(false);
+      expect(isAmbiguousCravingPrompt(phrase, parsed, false, true), phrase).toBe(false);
+    }
+  });
 });

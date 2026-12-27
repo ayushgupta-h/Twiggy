@@ -4,6 +4,8 @@ import {
   autocorrectHinglishTranscript,
   detectBargeIn,
   detectWakeWord,
+  fuzzyNormalizeActionTokens,
+  levenshteinDistance,
   normalizeVoiceTranscript,
   pickBestSpeechAlternative,
   transliterateDevanagariToRoman,
@@ -195,5 +197,35 @@ describe("English-in-Devanagari preservation & pickBestSpeechAlternative", () =>
       "track my order",
     );
     expect(normalizeVoiceTranscript("चेक आउट द आर्डर").toLowerCase()).toContain("checkout");
+  });
+
+  it("normalizes all phonetic cancel spellings and fuzzy action typos (Levenshtein <= 2) without corrupting food words", () => {
+    expect(levenshteinDistance("cancil", "cancel")).toBe(1);
+    expect(levenshteinDistance("cancle", "cancel")).toBeLessThanOrEqual(2);
+    expect(levenshteinDistance("cancell", "cancel")).toBeLessThanOrEqual(2);
+
+    for (const v of [
+      "kainsil",
+      "kainsal",
+      "kensil",
+      "kensal",
+      "kansil",
+      "kansal",
+      "cainsil",
+      "radd",
+    ]) {
+      expect(normalizeVoiceTranscript(`Mera order ${v} kar do`).toLowerCase(), v).toBe(
+        "mera order cancel kar do",
+      );
+    }
+
+    expect(fuzzyNormalizeActionTokens("cancil chekout reordr confrm traek ordir")).toBe(
+      "cancel checkout reorder confirm track order",
+    );
+
+    // Must never corrupt common food or Hindi words
+    expect(
+      fuzzyNormalizeActionTokens("chaat char chole butter under meetha teekha khana karo"),
+    ).toBe("chaat char chole butter under meetha teekha khana karo");
   });
 });

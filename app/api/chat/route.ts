@@ -33,6 +33,7 @@ import { authenticateRequest } from "@/src/services/auth-service";
 import {
   findMatchingDishForGuardrailCheck,
   getActivePendingConfirmation,
+  getLatestActiveOrder,
   getUserPreferenceSummary,
 } from "@/src/services/commerce-service";
 
@@ -151,9 +152,10 @@ export async function POST(req: Request) {
     return createUIMessageStreamResponse({ stream });
   }
 
-  const [preferences, pendingConfirmation] = await Promise.all([
+  const [preferences, pendingConfirmation, latestActiveOrder] = await Promise.all([
     getUserPreferenceSummary(auth.user),
     getActivePendingConfirmation(auth.user),
+    getLatestActiveOrder(auth.user),
   ]);
 
   const origin = (() => {
@@ -320,8 +322,10 @@ export async function POST(req: Request) {
           typeof runDeterministicMcpFallback
         >[0]["mcpTools"];
         try {
+          const forceDirectCancel = Boolean(hinglish.isCancelOrderIntent);
           const forceDirectConfirm = Boolean(
-            pendingConfirmation &&
+            !forceDirectCancel &&
+              pendingConfirmation &&
               (isAffirmativeConfirmation(latestText) ||
                 /\bconf_[a-zA-Z0-9_-]+\b/.test(latestText)),
           );
@@ -364,33 +368,38 @@ export async function POST(req: Request) {
           })();
           const forceDirectReorder = hinglish.isReorderIntent;
           const forceDirectFollowupClarify = Boolean(
-            hinglish.isDissatisfactionFollowup &&
+            !latestActiveOrder &&
+              hinglish.isDissatisfactionFollowup &&
               !hinglish.cuisinePreference &&
               hinglish.maxPrice === undefined &&
               hinglish.spicePreference === undefined &&
               !extractExplicitRequestedDishPhrase(latestText),
           );
           const forceDirectDessertSearch = Boolean(
-            hinglish.isSweetCraving &&
+            !forceDirectCancel &&
+              hinglish.isSweetCraving &&
               !hinglish.isAddIntent &&
               !hinglish.isCheckoutIntent &&
               !forceDirectConfirm &&
               !forceDirectUnsafeGuardrail,
           );
           const forceDirectCheckout = Boolean(
-            hinglish.isCheckoutIntent &&
+            !forceDirectCancel &&
+              hinglish.isCheckoutIntent &&
               !forceDirectConfirm &&
               !forceDirectCitySwitch &&
               !forceDirectUnsafeGuardrail,
           );
           const forceDirectViewCart = Boolean(
-            hinglish.isViewCartIntent &&
+            !forceDirectCancel &&
+              hinglish.isViewCartIntent &&
               !forceDirectConfirm &&
               !forceDirectCitySwitch &&
               !forceDirectUnsafeGuardrail,
           );
           const forceDirectEtaSearch = Boolean(
-            hinglish.maxEtaMins !== undefined &&
+            !forceDirectCancel &&
+              hinglish.maxEtaMins !== undefined &&
               !forceDirectConfirm &&
               !forceDirectUnsafeGuardrail &&
               !hinglish.isCheckoutIntent &&
@@ -399,6 +408,7 @@ export async function POST(req: Request) {
           );
 
           if (
+            forceDirectCancel ||
             forceDirectConfirm ||
             forceDirectCitySwitch ||
             forceDirectCheckout ||
@@ -420,6 +430,7 @@ export async function POST(req: Request) {
               hinglish,
               preferences,
               pendingConfirmation,
+              latestActiveOrder,
               onSyntheticTrace: emitTrace,
             });
             emitEvalUsage({
@@ -443,6 +454,7 @@ export async function POST(req: Request) {
               preferences,
               hinglish,
               pendingConfirmation,
+              latestActiveOrder,
             ),
             messages: modelMessages,
             tools: tracedTools,
@@ -491,6 +503,7 @@ export async function POST(req: Request) {
               hinglish,
               preferences,
               pendingConfirmation,
+              latestActiveOrder,
               onSyntheticTrace: emitTrace,
             });
             emitEvalUsage({
@@ -513,6 +526,7 @@ export async function POST(req: Request) {
               hinglish,
               preferences,
               pendingConfirmation,
+              latestActiveOrder,
               onSyntheticTrace: emitTrace,
             });
             emitEvalUsage({
@@ -551,6 +565,7 @@ export async function POST(req: Request) {
               hinglish,
               preferences,
               pendingConfirmation,
+              latestActiveOrder,
               onSyntheticTrace: emitTrace,
             });
             emitEvalUsage({

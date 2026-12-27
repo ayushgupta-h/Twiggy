@@ -178,6 +178,9 @@ const WORD_MAP: Record<string, string> = {
   "खट्टी": "khatti",
   "कार्ड": "cart",
   "केंसल": "cancel",
+  "केंसिल": "cancel",
+  "कैंसिल": "cancel",
+  "रद्द": "cancel",
   "प्रिव्यू": "preview",
   "प्रीव्यू": "preview",
   "बिल": "bill",
@@ -800,7 +803,7 @@ const AUTOCORRECT_RULES: Array<[RegExp, string]> = [
   [/\bpres\b(?=\s+(?:kar\s*do|karo|the\s+order|my\s+order|order|it)\b)/gi, "place"],
   [/\bamerikan\b/gi, "American"],
   [/\b(?:tangi|taingi|tengy|tengi)\b/gi, "tangy"],
-  [/\b(?:kensal|kansal|cansel|cencel)\b/gi, "cancel"],
+  [/\b(?:kainsil|kainsal|kensil|kensal|kansil|kansal|cainsil|cainsal|cansel|cencel|radd)\b/gi, "cancel"],
   [/\b(?:traik|trak)\b/gi, "track"],
   [/\b(?:italiyan|iteliyan)\b/gi, "Italian"],
   [/\b(?:meksikan|maksikan)\b/gi, "Mexican"],
@@ -836,7 +839,121 @@ const AUTOCORRECT_RULES: Array<[RegExp, string]> = [
 ];
 
 const STUTTER_RE =
-  /\b(add|biryani|paneer|karo|order|cart|number|suno|listen)\s+\1\b/gi;
+  /\b(add|biryani|paneer|karo|order|cart|number|suno|listen|cancel)\s+\1\b/gi;
+
+const FUZZY_ACTION_RULES: Array<{
+  target: string;
+  maxDist: number;
+  minLen: number;
+  maxLen: number;
+  leads: string[];
+}> = [
+  { target: "cancel", maxDist: 2, minLen: 5, maxLen: 8, leads: ["c", "k"] },
+  { target: "checkout", maxDist: 2, minLen: 6, maxLen: 10, leads: ["c", "k"] },
+  { target: "reorder", maxDist: 2, minLen: 5, maxLen: 9, leads: ["r"] },
+  { target: "confirm", maxDist: 2, minLen: 5, maxLen: 9, leads: ["c", "k"] },
+  { target: "track", maxDist: 2, minLen: 4, maxLen: 7, leads: ["t"] },
+  { target: "cart", maxDist: 1, minLen: 4, maxLen: 5, leads: ["c", "k"] },
+  { target: "order", maxDist: 2, minLen: 4, maxLen: 7, leads: ["o", "a"] },
+];
+
+const FUZZY_PROTECTED_WORDS = new Set([
+  // Common English & Hinglish words that must never be fuzzy-mapped to action verbs
+  "card", "care", "car", "corn", "curd", "core", "coat", "cook", "cool", "cold", "chat", "chaat",
+  "char", "chole", "chai", "cake", "check", "cheese", "chilli", "chicken", "cheap", "change",
+  "choose", "chautha", "coconut", "combo", "coffee", "cream", "curry", "crisp", "crispy", "crust",
+  "count", "could", "clear", "close", "closed", "clean", "class", "andar", "other", "under",
+  "older", "offer", "owner", "onion", "only", "open", "over", "after", "again", "also", "added",
+  "about", "allergy", "allergen", "almond", "anda", "achha", "accha", "abhi", "aur", "arre",
+  "track", "train", "treat", "trial", "triple", "trust", "true", "tried", "thanks", "thank",
+  "thali", "tikka", "toast", "tofu", "three", "their", "there", "these", "those", "think",
+  "thing", "today", "total", "tasty", "tangy", "teekha", "teen", "teesra", "timer", "ready",
+  "raita", "rajma", "rice", "roti", "rolls", "roll", "regular", "rating", "rather", "really",
+  "remove", "repeat", "replace", "report", "result", "return", "review", "right", "round",
+  "rupee", "rupees", "radd", "kar", "karo", "kara", "kare", "karen", "karna", "karne", "karke",
+  "kardo", "kahan", "kaunsa", "kheer", "kuch", "kisi", "kabhi", "kaun",
+  "khana", "khane", "khani", "khatta", "kulfi", "kadai", "kaju", "kabab", "kofta", "kulcha",
+  "khichdi", "kombo", "other", "ordered", "orders", "cancel", "cancelled", "checkout", "confirm",
+  "reorder", "cart", "order",
+]);
+
+/**
+ * Computes standard Levenshtein edit distance between two lowercase strings.
+ */
+export function levenshteinDistance(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  const prev = new Array<number>(n + 1);
+  const curr = new Array<number>(n + 1);
+  for (let j = 0; j <= n; j++) prev[j] = j;
+  for (let i = 1; i <= m; i++) {
+    curr[0] = i;
+    const chA = a.charCodeAt(i - 1);
+    for (let j = 1; j <= n; j++) {
+      const cost = chA === b.charCodeAt(j - 1) ? 0 : 1;
+      curr[j] = Math.min(
+        (prev[j] ?? 0) + 1,
+        (curr[j - 1] ?? 0) + 1,
+        (prev[j - 1] ?? 0) + cost,
+      );
+    }
+    for (let j = 0; j <= n; j++) prev[j] = curr[j]!;
+  }
+  return prev[n] ?? 0;
+}
+
+function matchFuzzyActionToken(word: string): string | null {
+  const lower = word.toLowerCase();
+  if (FUZZY_PROTECTED_WORDS.has(lower)) return null;
+  if (!/^[a-z]+$/.test(lower)) return null;
+  const lead = lower[0]!;
+  const normCandidate = lead === "k" ? `c${lower.slice(1)}` : lower;
+
+  let bestTarget: string | null = null;
+  let bestDist = Infinity;
+
+  for (const rule of FUZZY_ACTION_RULES) {
+    if (lower.length < rule.minLen || lower.length > rule.maxLen) continue;
+    if (!rule.leads.includes(lead)) continue;
+    const normTarget = rule.target[0] === "k" ? `c${rule.target.slice(1)}` : rule.target;
+    const dist = Math.min(
+      levenshteinDistance(lower, rule.target),
+      levenshteinDistance(normCandidate, normTarget),
+    );
+    if (dist > 0 && dist <= rule.maxDist && dist < bestDist) {
+      // Avoid matching generic short English words when distance is 2 on length 5
+      if (rule.target.length <= 5 && dist === 2 && !/^[a-z]{4,}$/.test(lower)) continue;
+      if (rule.target === "order" && lead === "a" && !lower.startsWith("ar") && !lower.startsWith("ao")) {
+        continue;
+      }
+      bestDist = dist;
+      bestTarget = rule.target;
+    }
+  }
+  return bestTarget;
+}
+
+/**
+ * Lightweight fuzzy normalizer for voice-transcribed action words
+ * (cancel, checkout, reorder, confirm, track, cart, order) using
+ * Levenshtein distance <= 2 with phonetic leading-letter and stopword guards.
+ */
+export function fuzzyNormalizeActionTokens(input: string): string {
+  if (!input || !input.trim()) return input;
+  return input.replace(/\b[A-Za-z]{4,10}\b/g, (token) => {
+    const matched = matchFuzzyActionToken(token);
+    if (!matched) return token;
+    if (/^[A-Z]/.test(token) && token === token.toUpperCase()) {
+      return matched.toUpperCase();
+    }
+    if (/^[A-Z]/.test(token)) {
+      return matched.charAt(0).toUpperCase() + matched.slice(1);
+    }
+    return matched;
+  });
+}
 
 /**
  * Autocorrects common STT and Hinglish spelling errors in voice transcripts
@@ -849,6 +966,7 @@ export function autocorrectHinglishTranscript(input: string): string {
   for (const [pattern, replacement] of AUTOCORRECT_RULES) {
     out = out.replace(pattern, replacement);
   }
+  out = fuzzyNormalizeActionTokens(out);
   out = out.replace(STUTTER_RE, "$1");
   out = out.replace(/\s+/g, " ").trim();
   if (!out) return "";

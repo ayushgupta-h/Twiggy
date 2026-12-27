@@ -7,6 +7,7 @@ import {
   type DishVegType,
 } from "@/src/domain/guardrails";
 import {
+  extractOrderCode,
   getOffTopicRefusalMessage,
   isAffirmativeConfirmation,
   isAmbiguousCravingPrompt,
@@ -18,6 +19,7 @@ import { normalizeVoiceTranscript } from "@/src/domain/transliterate";
 import { updateUserProfile, type SafeUser } from "@/src/services/auth-service";
 import {
   findMatchingDishForGuardrailCheck,
+  type ActiveOrderSummary,
   type ActivePendingConfirmation,
   type PreferenceSummary,
 } from "@/src/services/commerce-service";
@@ -605,6 +607,7 @@ export async function runDeterministicMcpFallback({
   hinglish,
   preferences,
   pendingConfirmation,
+  latestActiveOrder,
   onSyntheticTrace,
 }: {
   writer: UIMessageStreamWriter;
@@ -616,6 +619,7 @@ export async function runDeterministicMcpFallback({
   hinglish: HinglishParseResult;
   preferences: PreferenceSummary;
   pendingConfirmation?: ActivePendingConfirmation | null;
+  latestActiveOrder?: ActiveOrderSummary | null;
   onSyntheticTrace?: (event: McpTraceEvent) => void;
 }): Promise<void> {
   const isHi = hinglish.isHinglish;
@@ -667,6 +671,61 @@ export async function runDeterministicMcpFallback({
       writer.write({ type: "finish-step" });
       return;
     }
+  }
+
+  // 1.5 Cancel Order (resolves explicit TWG-xxxx or latest active order automatically)
+  if (hinglish.isCancelOrderIntent) {
+    let targetOrderId =
+      extractOrderCode(normalizedLatestText) ?? latestActiveOrder?.order_code;
+
+    if (!targetOrderId && mcpTools.track_order) {
+      const tr = await runTool(writer, mcpTools, "track_order", {});
+      if (tr.ok && tr.data && typeof tr.data.order_code === "string") {
+        targetOrderId = tr.data.order_code;
+      }
+    }
+
+    if (!targetOrderId) {
+      writeText(
+        writer,
+        pendingConfirmation
+          ? isHi
+            ? `Theek hai, preview order (\`${pendingConfirmation.confirmation_id}\`) place nahi kiya gaya hai. Koi active order cancel karne ke liye nahi mila.`
+            : `Okay, I won't place the pending preview (\`${pendingConfirmation.confirmation_id}\`). You don't have an active order to cancel right now.`
+          : isHi
+            ? "Abhi cancel karne ke liye koi active order nahi mila."
+            : "You don't have an active order to cancel right now.",
+      );
+      writer.write({ type: "finish-step" });
+      return;
+    }
+
+    const cancelled = await runTool(writer, mcpTools, "cancel_order", {
+      order_id: targetOrderId,
+      reason: "Cancelled by user via Genie",
+    });
+
+    if (cancelled.ok && cancelled.data) {
+      const code = String(cancelled.data.order_code ?? targetOrderId);
+      const restName = String(cancelled.data.restaurant_name ?? "");
+      writeText(
+        writer,
+        isHi
+          ? `Aapka order \`${code}\`${restName ? ` (**${restName}**)` : ""} successfully **cancel** ho gaya hai.`
+          : `Your order \`${code}\`${restName ? ` from **${restName}**` : ""} has been **cancelled**.`,
+      );
+    } else {
+      const code = cancelled.error?.code ?? "CANCEL_ERROR";
+      const msg = cancelled.error?.message ?? "Could not cancel the order.";
+      writeText(
+        writer,
+        isHi
+          ? `Order \`${targetOrderId}\` cancel nahi ho saka (**${code}**): ${msg}`
+          : `Couldn't cancel order \`${targetOrderId}\` (**${code}**): ${msg}`,
+      );
+    }
+    writer.write({ type: "finish-step" });
+    return;
   }
 
   // 2. Explicit Confirmation -> place_order (ONLY with a prior preview confirmation_id)
@@ -1426,6 +1485,7 @@ export async function runDeterministicMcpFallback({
       normalizedLatestText,
       hinglish,
       Boolean(standaloneFoodQuery || cuisineHint || restNameHint),
+      Boolean(latestActiveOrder),
     )
   ) {
     writeText(

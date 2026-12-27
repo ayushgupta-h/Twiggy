@@ -2241,6 +2241,61 @@ export async function cancelOrder(
   return { ok: true, data };
 }
 
+export interface ActiveOrderSummary {
+  order_id: string;
+  order_code: string;
+  status: string;
+  restaurant_name: string;
+  grand_total: number;
+  cancellable: boolean;
+  placed_at: string;
+}
+
+/**
+ * Returns the user's most recent cancellable active order (or, if none are
+ * cancellable, their most recent non-terminal active order). Used by Genie
+ * so commands like "Nahi kainsil kar do" or "Mera order cancel kar do" can
+ * resolve the target order without asking the user for an order ID.
+ */
+export async function getLatestActiveOrder(
+  user: SafeUser,
+): Promise<ActiveOrderSummary | null> {
+  const db = getDb();
+  const rows = await db
+    .select({ order: orders, restaurantName: restaurants.name })
+    .from(orders)
+    .innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
+    .where(
+      and(
+        eq(orders.userId, user.id),
+        sql`${orders.status} NOT IN ('CANCELLED', 'DELIVERED')`,
+      ),
+    )
+    .orderBy(desc(orders.placedAt))
+    .limit(5);
+
+  if (rows.length === 0) return null;
+
+  const hydrated = await Promise.all(
+    rows.map((r) => advanceAndHydrateOrder(r.order, r.restaurantName)),
+  );
+  const active = hydrated.filter(
+    (o) => o.status !== "CANCELLED" && o.status !== "DELIVERED",
+  );
+  if (active.length === 0) return null;
+
+  const pick = active.find((o) => o.cancellable) ?? active[0]!;
+  return {
+    order_id: pick.order_id,
+    order_code: pick.order_code,
+    status: pick.status,
+    restaurant_name: pick.restaurant_name,
+    grand_total: pick.grand_total,
+    cancellable: pick.cancellable,
+    placed_at: pick.placed_at,
+  };
+}
+
 export interface PreferenceSummary {
   total_orders: number;
   favorite_restaurants: Array<{ restaurant_id: string; name: string; count: number }>;
