@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
@@ -696,18 +695,32 @@ export function GenieWorkspace({
     refreshSidebar();
   };
 
+  const handleGoToLanding = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    clearAutoListen();
+    stopActiveSpeech(audioRef);
+    endVoiceFlowMode();
+    setMobileSidebarOpen(false);
+    window.location.assign("/");
+  };
+
   const renderSidebarContent = () => (
     <div className="flex h-full flex-col bg-[color:var(--cream-soft)]">
       {/* Brand Row */}
       <div className="flex h-14 shrink-0 items-center justify-between border-b border-[rgba(61,36,21,0.1)] px-4">
-        <Link href="/" className="flex items-center gap-2 hover:opacity-85 transition">
+        <a
+          href="/"
+          onClick={handleGoToLanding}
+          title="Go to landing page"
+          className="flex items-center gap-2 hover:opacity-85 transition cursor-pointer"
+        >
           <span className="font-display text-[20px] leading-none tracking-tight text-[color:var(--brown)]">
             TWIGGY
           </span>
           <span className="rounded-full border border-[rgba(61,36,21,0.14)] bg-[color:var(--cream)] px-2 py-0.5 text-[9.5px] font-extrabold tracking-[0.14em] text-[color:var(--rust)]">
             GENIE
           </span>
-        </Link>
+        </a>
         <button
           type="button"
           onClick={() => setMobileSidebarOpen(false)}
@@ -929,9 +942,19 @@ export function GenieWorkspace({
             >
               <Menu className="h-4 w-4" />
             </button>
-            <span className="font-display text-lg text-[color:var(--brown)]">
-              TWIGGY
-            </span>
+            <a
+              href="/"
+              onClick={handleGoToLanding}
+              title="Go to landing page"
+              className="flex items-center gap-2 hover:opacity-85 transition cursor-pointer"
+            >
+              <span className="font-display text-lg leading-none text-[color:var(--brown)]">
+                TWIGGY
+              </span>
+              <span className="rounded-full border border-[rgba(61,36,21,0.14)] bg-[color:var(--cream)] px-2 py-0.5 text-[9px] font-extrabold tracking-[0.14em] text-[color:var(--rust)]">
+                GENIE
+              </span>
+            </a>
           </div>
           <div className="hidden lg:block" />
 
