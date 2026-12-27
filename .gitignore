@@ -25,3 +25,10 @@ pnpm-debug.log*
 # os
 .DS_Store
 Thumbs.db
+
+# python backend
+backend/.venv/
+**/__pycache__/
+**/.pytest_cache/
+*.pyc
+*.egg-info/
