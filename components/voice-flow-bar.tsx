@@ -13,6 +13,8 @@ export function VoiceFlowBar({
   onToggleLang,
   continuousMode,
   muted,
+  micError,
+  onResumeListening,
   onInterrupt,
   onEndVoice,
 }: {
@@ -24,24 +26,30 @@ export function VoiceFlowBar({
   onToggleLang: () => void;
   continuousMode: boolean;
   muted: boolean;
+  micError?: string | null;
+  onResumeListening?: () => void;
   onInterrupt: () => void;
   onEndVoice: () => void;
 }) {
-  if (!continuousMode && state === "idle") return null;
+  if (!continuousMode && state === "idle" && !micError) return null;
 
   const bars = levels.length === 7 ? levels : [0.22, 0.45, 0.72, 0.9, 0.65, 0.38, 0.25];
   const isHinglish = voiceLang === "hinglish";
 
   const statusLabel =
     state === "listening"
-      ? "Listening..."
+      ? continuousMode
+        ? "Always Listening..."
+        : "Listening..."
       : state === "transcribing"
         ? "Transcribing..."
         : state === "thinking"
           ? "Genie is thinking..."
           : state === "speaking"
             ? "Speaking..."
-            : "Voice Flow ready";
+            : micError
+              ? "Microphone paused"
+              : "Re-arming mic...";
 
   const engineLabel =
     sttEngine === "groq"
@@ -121,10 +129,26 @@ export function VoiceFlowBar({
                 : "Say \"Suno\" or \"Listen\" to interrupt and speak"}
             </p>
           )}
+          {state === "idle" && micError && (
+            <p className="truncate text-[11px] font-medium text-[color:var(--red-deep)]">
+              {micError}
+            </p>
+          )}
         </div>
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
+        {state === "idle" && onResumeListening && (
+          <button
+            type="button"
+            onClick={onResumeListening}
+            className="inline-flex items-center gap-1 rounded-full bg-[color:var(--red)] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[color:var(--red-deep)] transition cursor-pointer"
+          >
+            <Mic className="h-3 w-3" />
+            {micError ? "Retry Mic" : "Resume"}
+          </button>
+        )}
+
         <button
           type="button"
           onClick={onToggleLang}

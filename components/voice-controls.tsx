@@ -130,6 +130,7 @@ export interface VoiceFlowController {
   voiceLang: VoiceLanguageMode;
   wakeWordEnabled: boolean;
   wakeWordListening: boolean;
+  micError: string | null;
   toggleWakeWord: () => void;
   toggleVoiceLang: () => void;
   setFlowState: (s: VoiceFlowState) => void;
@@ -180,6 +181,7 @@ export function useVoiceFlow({
   const [voiceLang, setVoiceLang] = useState<VoiceLanguageMode>("hinglish");
   const [wakeWordEnabled, setWakeWordEnabled] = useState(true);
   const [wakeWordListening, setWakeWordListening] = useState(false);
+  const [micError, setMicError] = useState<string | null>(null);
 
   const continuousModeRef = useRef(false);
   const flowStateRef = useRef<VoiceFlowState>("idle");
@@ -190,6 +192,8 @@ export function useVoiceFlow({
   const bargeRecRef = useRef<SpeechRecognitionInstance | null>(null);
   const bargeStartTimerRef = useRef<number | null>(null);
   const bargeRestartTimerRef = useRef<number | null>(null);
+  const continuousRestartTimerRef = useRef<number | null>(null);
+  const retryBackoffMsRef = useRef(200);
   const handoffTimerRef = useRef<number | null>(null);
   const unmountedRef = useRef(false);
   const groqConfiguredRef = useRef<boolean | null>(null);
@@ -245,6 +249,34 @@ export function useVoiceFlow({
     setWakeWordListening(false);
   }, []);
 
+  const clearContinuousRestartTimer = useCallback(() => {
+    if (continuousRestartTimerRef.current !== null) {
+      window.clearTimeout(continuousRestartTimerRef.current);
+      continuousRestartTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleContinuousRestart = useCallback(
+    (delayMs: number, fn: () => void) => {
+      clearContinuousRestartTimer();
+      continuousRestartTimerRef.current = window.setTimeout(() => {
+        continuousRestartTimerRef.current = null;
+        if (
+          unmountedRef.current ||
+          isStoppingRef.current ||
+          !continuousModeRef.current ||
+          flowStateRef.current === "thinking" ||
+          flowStateRef.current === "speaking" ||
+          document.visibilityState === "hidden"
+        ) {
+          return;
+        }
+        fn();
+      }, delayMs);
+    },
+    [clearContinuousRestartTimer],
+  );
+
   const stopBargeInListener = useCallback(() => {
     if (bargeStartTimerRef.current !== null) {
       window.clearTimeout(bargeStartTimerRef.current);
@@ -287,6 +319,7 @@ export function useVoiceFlow({
   }, []);
 
   const cleanupResources = useCallback(() => {
+    clearContinuousRestartTimer();
     stopBargeInListener();
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
@@ -340,8 +373,9 @@ export function useVoiceFlow({
         handoffTimerRef.current = null;
       }
       cleanupResources();
+      clearContinuousRestartTimer();
     };
-  }, [cleanupResources]);
+  }, [cleanupResources, clearContinuousRestartTimer]);
 
   const startSyntheticWaveform = useCallback((energy = 0.55) => {
     if (synthWaveTimerRef.current !== null) {
@@ -359,10 +393,11 @@ export function useVoiceFlow({
 
   const stopListening = useCallback(() => {
     isStoppingRef.current = true;
+    clearContinuousRestartTimer();
     cleanupResources();
     setInterimTranscript("");
     setFlowState((prev) => (prev === "listening" ? "idle" : prev));
-  }, [cleanupResources]);
+  }, [cleanupResources, clearContinuousRestartTimer]);
 
   const startBrowserSpeechFallback = useCallback(() => {
     if (typeof window === "undefined") return;
@@ -372,12 +407,16 @@ export function useVoiceFlow({
     };
     const Ctor = win.SpeechRecognition ?? win.webkitSpeechRecognition;
     if (!Ctor) {
+      setMicError("Speech recognition is not supported in this browser.");
+      continuousModeRef.current = false;
+      setContinuousMode(false);
       setFlowState("idle");
       return;
     }
 
     cleanupResources();
     isStoppingRef.current = false;
+    setMicError(null);
     setSttEngine("browser");
     setInterimTranscript("");
     setFlowState("listening");
@@ -391,15 +430,38 @@ export function useVoiceFlow({
 
     let finalTranscript = "";
     let delivered = false;
+    let fatalError = false;
+    let transientDelayMs = 200;
+
+    const restartOrIdle = (delayMs: number) => {
+      cleanupResources();
+      setInterimTranscript("");
+      if (
+        !fatalError &&
+        continuousModeRef.current &&
+        !isStoppingRef.current &&
+        !unmountedRef.current
+      ) {
+        setFlowState("listening");
+        scheduleContinuousRestart(delayMs, () => {
+          startBrowserSpeechFallback();
+        });
+      } else {
+        setFlowState("idle");
+      }
+    };
 
     const deliver = (raw: string) => {
       if (delivered) return;
       const roman = normalizeVoiceTranscript(raw.trim()).trim();
       if (!roman) {
-        if (!isStoppingRef.current) setFlowState("idle");
+        if (!isStoppingRef.current) {
+          restartOrIdle(250);
+        }
         return;
       }
       delivered = true;
+      retryBackoffMsRef.current = 200;
       cleanupResources();
       setInterimTranscript("");
       setFlowState("thinking");
@@ -420,10 +482,12 @@ export function useVoiceFlow({
     };
 
     rec.onspeechstart = () => {
+      retryBackoffMsRef.current = 200;
       startSyntheticWaveform(0.75);
     };
 
     rec.onresult = (ev) => {
+      retryBackoffMsRef.current = 200;
       let interim = "";
       let finals = "";
       for (let i = 0; i < ev.results.length; i++) {
@@ -444,21 +508,36 @@ export function useVoiceFlow({
       }
     };
 
-    rec.onerror = () => {
-      cleanupResources();
-      setInterimTranscript("");
-      if (!isStoppingRef.current) setFlowState("idle");
+    rec.onerror = (ev) => {
+      const code = ev.error ?? "";
+      if (code === "not-allowed" || code === "service-not-allowed") {
+        fatalError = true;
+        continuousModeRef.current = false;
+        setContinuousMode(false);
+        setMicError(
+          "Microphone access blocked — allow mic permission in your browser and tap Voice again.",
+        );
+        cleanupResources();
+        setInterimTranscript("");
+        setFlowState("idle");
+        return;
+      }
+      if (code === "network" || code === "audio-capture") {
+        transientDelayMs = Math.min(1200, Math.round(retryBackoffMsRef.current * 1.5));
+        retryBackoffMsRef.current = transientDelayMs;
+      } else {
+        // no-speech / aborted: keep always-listening loop snappy
+        transientDelayMs = 200;
+      }
     };
 
     rec.onend = () => {
-      if (delivered) return;
+      if (delivered || fatalError) return;
       const text = finalTranscript.trim();
       if (text) {
         deliver(text);
       } else {
-        cleanupResources();
-        setInterimTranscript("");
-        if (!isStoppingRef.current) setFlowState("idle");
+        restartOrIdle(transientDelayMs);
       }
     };
 
@@ -466,10 +545,17 @@ export function useVoiceFlow({
     try {
       rec.start();
     } catch {
-      cleanupResources();
-      setFlowState("idle");
+      if (continuousModeRef.current && !isStoppingRef.current && !unmountedRef.current) {
+        setFlowState("listening");
+        scheduleContinuousRestart(400, () => {
+          startBrowserSpeechFallback();
+        });
+      } else {
+        cleanupResources();
+        setFlowState("idle");
+      }
     }
-  }, [cleanupResources, startSyntheticWaveform]);
+  }, [cleanupResources, scheduleContinuousRestart, startSyntheticWaveform]);
 
   const startGroqRecording = useCallback(async () => {
     if (
@@ -483,13 +569,14 @@ export function useVoiceFlow({
 
     cleanupResources();
     isStoppingRef.current = false;
+    setMicError(null);
     setSttEngine("groq");
     setInterimTranscript("");
     setFlowState("listening");
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (isStoppingRef.current) {
+      if (isStoppingRef.current || unmountedRef.current) {
         stream.getTracks().forEach((t) => t.stop());
         return;
       }
@@ -512,13 +599,27 @@ export function useVoiceFlow({
       const startedAt = Date.now();
       let heardSpeech = false;
       let lastLoudAt = Date.now();
-      let stoppedByUser = false;
+      let stoppedBySilenceTimeout = false;
+
+      const continueGroqOrIdle = (delayMs = 150) => {
+        if (continuousModeRef.current && !isStoppingRef.current && !unmountedRef.current) {
+          setFlowState("listening");
+          scheduleContinuousRestart(delayMs, () => {
+            void startGroqRecording();
+          });
+        } else {
+          setFlowState("idle");
+        }
+      };
 
       recorder.onstop = async () => {
         const blob = new Blob(chunksRef.current, { type: mimeType ?? "audio/webm" });
         cleanupResources();
-        if (stoppedByUser || isStoppingRef.current || !heardSpeech || blob.size < 400) {
-          if (!isStoppingRef.current) setFlowState("idle");
+        if (isStoppingRef.current || unmountedRef.current) {
+          return;
+        }
+        if (stoppedBySilenceTimeout || !heardSpeech || blob.size < 400) {
+          continueGroqOrIdle(150);
           return;
         }
 
@@ -538,8 +639,14 @@ export function useVoiceFlow({
           };
           if (json.ok && json.transcript?.trim()) {
             const roman = normalizeVoiceTranscript(json.transcript.trim()).trim();
-            setFlowState("thinking");
-            onTranscriptRef.current(roman);
+            if (roman) {
+              setFlowState("thinking");
+              onTranscriptRef.current(roman);
+            } else {
+              continueGroqOrIdle(150);
+            }
+          } else if (json.ok) {
+            continueGroqOrIdle(150);
           } else {
             preferBrowserRef.current = true;
             startBrowserSpeechFallback();
@@ -593,7 +700,7 @@ export function useVoiceFlow({
             (heardSpeech && silentFor >= SILENCE_STOP_MS) ||
             (!heardSpeech && elapsed >= NO_SPEECH_TIMEOUT_MS)
           ) {
-            if (!heardSpeech) stoppedByUser = true;
+            if (!heardSpeech) stoppedBySilenceTimeout = true;
             try {
               recorderRef.current.stop();
             } catch {
@@ -610,16 +717,37 @@ export function useVoiceFlow({
 
       recorderRef.current = recorder;
       recorder.start();
-    } catch {
+    } catch (err) {
+      const errName =
+        err && typeof err === "object" && "name" in err && typeof err.name === "string"
+          ? err.name
+          : "";
+      if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+        continuousModeRef.current = false;
+        setContinuousMode(false);
+        setMicError(
+          "Microphone access blocked — allow mic permission in your browser and tap Voice again.",
+        );
+        cleanupResources();
+        setFlowState("idle");
+        return;
+      }
       startBrowserSpeechFallback();
     }
-  }, [cleanupResources, startBrowserSpeechFallback, startSyntheticWaveform]);
+  }, [
+    cleanupResources,
+    scheduleContinuousRestart,
+    startBrowserSpeechFallback,
+    startSyntheticWaveform,
+  ]);
 
   const startListening = useCallback(() => {
     stopWakeListener();
     stopBargeInListener();
+    clearContinuousRestartTimer();
     onBargeInRef.current();
     isStoppingRef.current = false;
+    setMicError(null);
 
     const launch = async () => {
       if (preferBrowserRef.current) {
@@ -641,6 +769,7 @@ export function useVoiceFlow({
           groqConfiguredRef.current = false;
         }
       }
+      if (isStoppingRef.current || unmountedRef.current) return;
       if (groqConfiguredRef.current && !preferBrowserRef.current) {
         await startGroqRecording();
       } else {
@@ -649,12 +778,20 @@ export function useVoiceFlow({
     };
 
     void launch();
-  }, [startBrowserSpeechFallback, startGroqRecording, stopBargeInListener, stopWakeListener]);
+  }, [
+    clearContinuousRestartTimer,
+    startBrowserSpeechFallback,
+    startGroqRecording,
+    stopBargeInListener,
+    stopWakeListener,
+  ]);
 
   const endVoiceMode = useCallback(() => {
     continuousModeRef.current = false;
     setContinuousMode(false);
     isStoppingRef.current = true;
+    setMicError(null);
+    clearContinuousRestartTimer();
     if (handoffTimerRef.current !== null) {
       window.clearTimeout(handoffTimerRef.current);
       handoffTimerRef.current = null;
@@ -664,7 +801,7 @@ export function useVoiceFlow({
     cleanupResources();
     setInterimTranscript("");
     setFlowState("idle");
-  }, [cleanupResources, stopBargeInListener]);
+  }, [cleanupResources, clearContinuousRestartTimer, stopBargeInListener]);
 
   const toggleContinuousMode = useCallback(() => {
     if (continuousModeRef.current || flowState === "listening") {
@@ -673,6 +810,7 @@ export function useVoiceFlow({
     }
     continuousModeRef.current = true;
     setContinuousMode(true);
+    setMicError(null);
     startListening();
   }, [endVoiceMode, flowState, startListening]);
 
@@ -682,7 +820,59 @@ export function useVoiceFlow({
       voiceLangRef.current = next;
       return next;
     });
-  }, []);
+    if (
+      flowStateRef.current === "listening" &&
+      !isStoppingRef.current &&
+      !unmountedRef.current
+    ) {
+      window.setTimeout(() => {
+        if (
+          continuousModeRef.current &&
+          !isStoppingRef.current &&
+          !unmountedRef.current &&
+          flowStateRef.current === "listening"
+        ) {
+          startListening();
+        }
+      }, 60);
+    }
+  }, [startListening]);
+
+  // Always-listening watchdog: if Voice On is active and state ever drops to idle
+  // (e.g. after a transient error, empty turn, or tab switch), automatically resume listening.
+  useEffect(() => {
+    if (!continuousMode) return;
+    const resumeIfIdle = () => {
+      if (
+        unmountedRef.current ||
+        isStoppingRef.current ||
+        !continuousModeRef.current ||
+        flowStateRef.current !== "idle" ||
+        document.visibilityState === "hidden" ||
+        micError
+      ) {
+        return;
+      }
+      startListening();
+    };
+
+    const timer =
+      flowState === "idle" && !micError
+        ? window.setTimeout(resumeIfIdle, 350)
+        : null;
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        resumeIfIdle();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [continuousMode, flowState, micError, startListening]);
 
   const toggleWakeWord = useCallback(() => {
     setWakeWordEnabled((prev) => {
@@ -960,6 +1150,7 @@ export function useVoiceFlow({
     voiceLang,
     wakeWordEnabled,
     wakeWordListening,
+    micError,
     toggleWakeWord,
     toggleVoiceLang,
     setFlowState,

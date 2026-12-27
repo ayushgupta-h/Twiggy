@@ -279,8 +279,9 @@ export function GenieWorkspace({
     stopActiveSpeech(audioRef);
   }, [clearAutoListen]);
 
-  const handleSendRef = useRef<(text: string) => void>(() => {});
+  const handleSendRef = useRef<(text: string) => boolean>(() => false);
   const endVoiceRef = useRef<() => void>(() => {});
+  const setVoiceFlowStateRef = useRef<(s: "idle" | "listening" | "transcribing" | "thinking" | "speaking") => void>(() => {});
 
   const handleVoiceTranscript = useCallback((text: string) => {
     const normalized = normalizeVoiceTranscript(text);
@@ -288,7 +289,10 @@ export function GenieWorkspace({
       endVoiceRef.current();
       return;
     }
-    handleSendRef.current(normalized);
+    const dispatched = handleSendRef.current(normalized);
+    if (!dispatched) {
+      setVoiceFlowStateRef.current("idle");
+    }
   }, []);
 
   const voiceFlow = useVoiceFlow({
@@ -296,21 +300,36 @@ export function GenieWorkspace({
     onBargeIn: handleVoiceBargeIn,
   });
 
+  const {
+    setFlowState: setVoiceFlowState,
+    startListening: startVoiceListening,
+    endVoiceMode: endVoiceFlowMode,
+    toggleContinuousMode: toggleVoiceContinuous,
+    toggleVoiceLang: toggleVoiceFlowLang,
+    continuousMode: voiceContinuousMode,
+    flowState: voiceFlowState,
+    voiceLang: currentVoiceLang,
+  } = voiceFlow;
+
   useEffect(() => {
-    endVoiceRef.current = voiceFlow.endVoiceMode;
-  }, [voiceFlow.endVoiceMode]);
+    endVoiceRef.current = endVoiceFlowMode;
+  }, [endVoiceFlowMode]);
+
+  useEffect(() => {
+    setVoiceFlowStateRef.current = setVoiceFlowState;
+  }, [setVoiceFlowState]);
 
   const continuousVoiceRef = useRef(false);
   useEffect(() => {
-    continuousVoiceRef.current = voiceFlow.continuousMode;
-  }, [voiceFlow.continuousMode]);
+    continuousVoiceRef.current = voiceContinuousMode;
+  }, [voiceContinuousMode]);
 
   // Keep VoiceFlowBar in "thinking" while the agent streams
   useEffect(() => {
-    if (isBusy && (voiceFlow.continuousMode || voiceFlow.flowState === "transcribing")) {
-      voiceFlow.setFlowState("thinking");
+    if (isBusy && (voiceContinuousMode || voiceFlowState === "transcribing")) {
+      setVoiceFlowState("thinking");
     }
-  }, [isBusy, voiceFlow]);
+  }, [isBusy, voiceContinuousMode, voiceFlowState, setVoiceFlowState]);
 
   const activeToolName = (() => {
     const last = messages[messages.length - 1];
@@ -460,8 +479,24 @@ export function GenieWorkspace({
     if (status === "ready" && user && messages.length > 0) {
       void refreshSidebar();
 
+      const scheduleAutoListen = () => {
+        if (!continuousVoiceRef.current) {
+          setVoiceFlowState("idle");
+          return;
+        }
+        clearAutoListen();
+        autoListenTimerRef.current = window.setTimeout(() => {
+          if (continuousVoiceRef.current && !isBusyRef.current) {
+            startVoiceListening();
+          }
+        }, 350);
+      };
+
       const last = messages[messages.length - 1];
       if (!last || last.role !== "assistant" || last.id === lastSpokenMsgIdRef.current) {
+        if (voiceFlowState === "thinking") {
+          scheduleAutoListen();
+        }
         return;
       }
       lastSpokenMsgIdRef.current = last.id;
@@ -481,27 +516,14 @@ export function GenieWorkspace({
         }
       }
 
-      const scheduleAutoListen = () => {
-        if (!continuousVoiceRef.current) {
-          voiceFlow.setFlowState("idle");
-          return;
-        }
-        clearAutoListen();
-        autoListenTimerRef.current = window.setTimeout(() => {
-          if (continuousVoiceRef.current && !isBusyRef.current) {
-            voiceFlow.startListening();
-          }
-        }, 350);
-      };
-
       if (voiceEnabledRef.current) {
         const spokenSummary = buildVoiceReplySummary(
           text,
           toolSummaries,
-          voiceFlow.voiceLang,
+          currentVoiceLang,
         );
         if (spokenSummary) {
-          voiceFlow.setFlowState("speaking");
+          setVoiceFlowState("speaking");
           speakWithIndianWebSpeech(spokenSummary, () => {
             scheduleAutoListen();
           });
@@ -511,31 +533,49 @@ export function GenieWorkspace({
 
       if (continuousVoiceRef.current) {
         scheduleAutoListen();
-      } else if (voiceFlow.flowState === "thinking") {
-        voiceFlow.setFlowState("idle");
+      } else if (voiceFlowState === "thinking") {
+        setVoiceFlowState("idle");
       }
     }
-  }, [status, messages, user, refreshSidebar, clearAutoListen, voiceFlow]);
+  }, [
+    status,
+    messages,
+    user,
+    refreshSidebar,
+    clearAutoListen,
+    setVoiceFlowState,
+    startVoiceListening,
+    currentVoiceLang,
+    voiceFlowState,
+  ]);
 
   useEffect(() => {
     if (error) {
       clearAutoListen();
-      voiceFlow.setFlowState("idle");
+      setVoiceFlowState("idle");
+      if (continuousVoiceRef.current) {
+        autoListenTimerRef.current = window.setTimeout(() => {
+          if (continuousVoiceRef.current && !isBusyRef.current) {
+            startVoiceListening();
+          }
+        }, 800);
+      }
     }
-  }, [error, clearAutoListen, voiceFlow]);
+  }, [error, clearAutoListen, setVoiceFlowState, startVoiceListening]);
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, status]);
 
   const handleSend = useCallback(
-    (text: string) => {
+    (text: string): boolean => {
       const trimmed = text.trim();
-      if (!trimmed || isBusyRef.current || !userRef.current) return;
+      if (!trimmed || isBusyRef.current || !userRef.current) return false;
       clearAutoListen();
       stopActiveSpeech(audioRef);
       setInput("");
       void sendMessage({ text: trimmed });
+      return true;
     },
     [clearAutoListen, sendMessage],
   );
@@ -1232,23 +1272,25 @@ export function GenieWorkspace({
             )}
 
             <VoiceFlowBar
-              state={voiceFlow.flowState}
+              state={voiceFlowState}
               levels={voiceFlow.levels}
               interimTranscript={voiceFlow.interimTranscript}
               sttEngine={voiceFlow.sttEngine}
-              voiceLang={voiceFlow.voiceLang}
-              onToggleLang={voiceFlow.toggleVoiceLang}
-              continuousMode={voiceFlow.continuousMode}
+              voiceLang={currentVoiceLang}
+              onToggleLang={toggleVoiceFlowLang}
+              continuousMode={voiceContinuousMode}
               muted={!voiceEnabled}
+              micError={voiceFlow.micError}
+              onResumeListening={startVoiceListening}
               onInterrupt={() => {
                 handleVoiceBargeIn();
-                if (voiceFlow.continuousMode) {
-                  voiceFlow.startListening();
+                if (voiceContinuousMode) {
+                  startVoiceListening();
                 } else {
-                  voiceFlow.setFlowState("idle");
+                  setVoiceFlowState("idle");
                 }
               }}
-              onEndVoice={() => voiceFlow.endVoiceMode()}
+              onEndVoice={endVoiceFlowMode}
             />
 
             <form
@@ -1264,19 +1306,19 @@ export function GenieWorkspace({
                 onToggleVoice={() => {
                   if (voiceEnabled) {
                     stopActiveSpeech(audioRef);
-                    if (voiceFlow.flowState === "speaking") {
-                      if (voiceFlow.continuousMode) {
-                        voiceFlow.startListening();
+                    if (voiceFlowState === "speaking") {
+                      if (voiceContinuousMode) {
+                        startVoiceListening();
                       } else {
-                        voiceFlow.setFlowState("idle");
+                        setVoiceFlowState("idle");
                       }
                     }
                   }
                   setVoiceEnabled((v) => !v);
                 }}
-                continuousMode={voiceFlow.continuousMode}
-                flowState={voiceFlow.flowState}
-                onToggleContinuous={() => voiceFlow.toggleContinuousMode()}
+                continuousMode={voiceContinuousMode}
+                flowState={voiceFlowState}
+                onToggleContinuous={toggleVoiceContinuous}
               />
               <input
                 type="text"
